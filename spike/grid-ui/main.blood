@@ -1,0 +1,165 @@
+namespace gridui
+
+// Week-1 spike, step 5: a virtualized grid over a 1M-row CSV held as raw bytes plus a
+// row-offset index (no per-row objects). Only the visible rows are turned into text.
+// `--bench N` auto-scrolls for N frames and prints frame-interval statistics, then quits.
+
+const ROW_H: f32 = 22.0
+const NCOLS: u64 = 7
+const COL_KEYS: [str; 7] = ["c0", "c1", "c2", "c3", "c4", "c5", "c6"]
+const COL_W: [f32; 7] = [90.0, 130.0, 90.0, 100.0, 60.0, 130.0, 70.0]
+const HEAD: [str; 7] = ["id", "customer", "region", "amount", "qty", "ts", "paid"]
+
+@derive(Copy, Eq, Show)
+pub enum Msg { Wheel { dy: f32 }, Page { dir: i64 }, Home, End, Tick, Quit }
+
+pub struct Grid {
+    data: Vec<u8>,
+    starts: Vec<u64>,
+    list: ui.VList,
+    bench_frames: u64,
+    frames: u64,
+    last_ns: u64,
+    gaps: Vec<u64>,
+    t_open_ns: u64,
+}
+
+priv fn cell(d: [u8], start: u64, end: u64, col: u64) -> str {
+    let a = start
+    let c: u64 = 0
+    while c < col {
+        a = d.find_byte(a, end, 44) + 1
+        c = c + 1
+    }
+    let e = d.find_byte(a, end, 44)
+    std.text.from_utf8_lossy(d[a..e])
+}
+
+priv fn row_end(g: Grid, r: u64) -> u64 {
+    if r + 1 < g.starts.len() { g.starts[r + 1] - 1 } else { g.data.len() }
+}
+
+priv fn draw(s: Grid, mut v: ui.View<Msg>) {
+    let at = s.list.shown()
+    let hdr = v.style(ui.Style { pad: ui.Insets.xy(8.0, 4.0), border: .None })
+    v.col("root", ui.Box { h: .Fill, gap: 0.0 }) { mut v =>
+        v.key(ui.KeyIn.Char { ch: 98u32 }, ui.Mods {}, Msg.Tick)
+        v.key(ui.KeyIn.Escape, ui.Mods {}, Msg.Quit)
+        v.row("hdr", ui.Box { h: .Fixed(ROW_H), align: .Center }) { mut v =>
+            for c in 0..NCOLS {
+                v.col(COL_KEYS[c], ui.Box { w: .Fixed(COL_W[c]) }) { mut v => v.text("t", HEAD[c], hdr) }
+            }
+        }
+        v.col("body", ui.Box { h: .Fill }) { mut v =>
+            v.on_input({ move ev => match ev.kind {
+                .Wheel { dy, .. } => ui.Reply.Send(Msg.Wheel { dy }),
+                _ => ui.Reply.Pass,
+            } })
+            v.list("rows", ui.Box { h: .Fill }, at) { mut v =>
+                for r in at.first..at.end {
+                    let st = s.starts[r]
+                    let en = row_end(s, r)
+                    v.row_ix(r, ui.Box { h: .Fixed(ROW_H), align: .Center }) { mut v =>
+                        for c in 0..NCOLS {
+                            v.col(COL_KEYS[c], ui.Box { w: .Fixed(COL_W[c]) }) { mut v =>
+                                v.text("t", cell(s.data.view_of(), st, en, c), hdr)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn stats_line(g: Grid) -> str {
+    let n = g.gaps.len()
+    if n == 0 { return "no frames" }
+    let xs: Vec<u64> = g.gaps.clone()
+    xs.sort()
+    let sum: u64 = 0
+    for x in g.gaps { sum = sum + x }
+    let p50 = xs[n / 2]
+    let p95 = xs[n * 95 / 100]
+    let p99 = xs[n * 99 / 100]
+    let mx = xs[n - 1]
+    let over: u64 = 0
+    for x in g.gaps { if x > 20000000 { over = over + 1 } }
+    "frames=${n} avg_us=${sum / n / 1000} p50_us=${p50 / 1000} p95_us=${p95 / 1000} p99_us=${p99 / 1000} max_us=${mx / 1000} over_20ms=${over}\n"
+}
+
+priv fn load(path: str) -> Grid needs { std.sys.Fs, std.sys.Stdio } {
+    let data = std.sys.Fs.read(path) ?? Vec.new()
+    let t0 = std.perf.now_ns()
+    let d = data.view_of()
+    let starts: Vec<u64> = Vec.with_capacity(1000001)
+    let at = d.find_byte(0, d.len(), 10) + 1
+    while at < d.len() {
+        starts.push(at)
+        let nl = d.find_byte(at, d.len(), 10)
+        at = nl + 1
+    }
+    let t1 = std.perf.now_ns()
+    let hs: Vec<i64> = Vec.with_capacity(starts.len())
+    let hd: Vec<bool> = Vec.with_capacity(starts.len())
+    for _ in 0..starts.len() { hs.push(ui.engine.units(ROW_H)); hd.push(false) }
+    let list = ui.VList.from(starts.len() + 16, 8, hs, hd, 600.0, 200.0)
+    let t2 = std.perf.now_ns()
+    let _ = try std.sys.Stdio.write_out("index_rows_ms=${(t1 - t0) / 1000000} rows=${starts.len()} vlist_build_ms=${(t2 - t1) / 1000000}\n")
+    Grid { data, starts, list, bench_frames: 0, frames: 0, last_ns: 0, gaps: Vec.new(), t_open_ns: t2 }
+}
+
+/// Headless frame cost: same draw, no GPU, fake font. Run with `blood test --show-output`.
+test "headless frame cost" {
+    let g = provide { std.sys.Host } { load("../data/orders.csv") }
+    let w = ui.Scene.open<Msg>(64, 760.0, 640.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(g, mut sh, ui.OutlineText {}, draw)
+    let i: u64 = 0
+    while i < 600 {
+        let _ = g.list.scroll_by(ROW_H * 50.0)
+        w.invalidate()
+        let t = std.perf.now_ns()
+        let _ = w.step_with(g, mut sh, ui.OutlineText {}, draw)
+        g.gaps.push(std.perf.now_ns() - t)
+        i = i + 1
+    }
+    let at = g.list.shown()
+    let visible = at.end - at.first
+    // sanity: a window of rows is realized (not all 1M), and scrolling moved far down the list
+    assert visible > 10 && visible < 200
+    assert at.first > 20000
+    provide { std.sys.Host } { let _ = try std.sys.Stdio.write_out("headless rows_realized=${visible} first_row=${at.first} ${stats_line(g)}") }
+}
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } {
+    let path = std.sys.Env.arg(0) ?? "spike/data/orders.csv"
+    let bench: u64 = (std.num.parse_u64(std.sys.Env.arg(1) ?? "0") ?? 0)
+    let g = load(path)
+    g.bench_frames = bench
+    provide { ui.WindowHost } {
+        ui.app.run("Vein grid spike", 760.0, 640.0, g, draw, |mut s, move msg, mut cmds| {
+            match move msg {
+                Msg.Wheel { dy } => { let _ = s.list.scroll_by(dy) },
+                Msg.Page { dir } => { let _ = s.list.scroll_by(dir.to_f32() * 600.0) },
+                Msg.Home => { let _ = s.list.scroll_to(0) },
+                Msg.End => { let _ = s.list.scroll_to(ui.engine.units(ROW_H * s.starts.len().to_f32())) },
+                Msg.Quit => { cmds.quit() },
+                Msg.Tick => {
+                    let now = std.perf.now_ns()
+                    if s.last_ns != 0 { s.gaps.push(now - s.last_ns) }
+                    s.last_ns = now
+                    s.frames = s.frames + 1
+                    // fast scroll: ~3000 rows per second at 60 fps, wrapping back to the top
+                    let _ = s.list.scroll_by(ROW_H * 50.0)
+                    if s.frames >= s.bench_frames {
+                        let _ = try std.sys.Stdio.write_out(stats_line(s))
+                        cmds.quit()
+                    } else {
+                        cmds.send(Msg.Tick)
+                    }
+                },
+            }
+        })
+    }
+}

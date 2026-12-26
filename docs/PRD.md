@@ -83,7 +83,7 @@ Unsupported files are counted but never touched. Everything stays local and read
 
 ## 8. Risks / open questions
 1. Multiline SQL editor widget maturity in `pkg/ui` (fallback: single-line SQL field for v0.1).
-2. Loading 1M rows into SQLite fast enough (measure; consider lazy/streamed load).
+2. Loading 1M rows into SQLite fast enough: measured in the week-1 spike (`spike/RESULTS.md`): 1M x 7 columns loads in about 0.65 s and uses about 240 MB; GROUP BY about 75 ms. Wider tables will exceed the 300 MB target; plan a warning or sampling mode. The SQL engine is pure-Blood `bsqlite`, which lacks `WITH RECURSIVE`, `RIGHT`/`FULL` joins and `REGEXP`.
 3. Blood churn: pin compiler version; budget upgrade time.
 4. Competing tools exist (DuckDB CLI, VisiData, DB Browser for SQLite, small CSV viewers); differentiate on speed, polish, saved queries + notes.
 5. Linux UI build dependencies (Clang 19+, Vulkan, wgpu-native) complicate packaging.
@@ -127,4 +127,4 @@ Find any field in a large JSON/JSONL file and filter the results, without knowin
 - **S4 Actions (v0.1):** per result: add as column, filter on it, open profile, copy path. "Turn into SQL" converts the active filters into a `WHERE` clause in the explorer.
 - **S5 Value search (v0.2):** search values across the whole file, optionally limited to one field; streams partial results; saved searches; folder-wide in folder mode.
 - Arrays: `items[]` is one path. Ragged records are normal; missing fields show a "present in N%" badge.
-- Risk: streaming JSON parse speed in Blood is unverified. Week-1 spike: index a 1 GB JSONL file and report time and memory.
+- Risk resolved: the week-1 spike indexed a 1 GB JSONL file (3.57M ragged records) in about 1.9 s with 5.8 MB of memory (warm cache; see `spike/RESULTS.md`). Cold-disk speed is still to be measured.
