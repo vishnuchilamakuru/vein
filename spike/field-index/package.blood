@@ -1,0 +1,5 @@
+Package {
+    name: "fieldindex"
+    version: "0.1.0"
+    entry: "fieldindex.main"
+}
