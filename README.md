@@ -1,6 +1,8 @@
 # Vein
 
-A fast native desktop app (built in the Blood language) that opens CSV, TSV, JSON, JSONL and Markdown files or whole folders and lets you query them with SQL. Local-only, open source (planned).
+A fast native desktop app (built in the Blood language) that opens CSV, TSV, JSON, JSONL and Markdown files or whole folders and lets you query them with SQL. Local-only, open source (MIT).
+
+Repo: https://github.com/vishnuchilamakuru/vein
 
 Status: planning and mockup. No product code yet.
 
@@ -11,4 +13,4 @@ Status: planning and mockup. No product code yet.
 - Published mockup (private link): https://claude.ai/artifact/AAhd9iobkWkMNW4EYVmUZT
 
 ## Placeholders to replace
-GitHub, Contact and Buy me a coffee links in `mockups/web/vein-extras.js` (`LINKS`).
+Contact and Buy me a coffee links in `mockups/web/vein-extras.js` (`LINKS`).
