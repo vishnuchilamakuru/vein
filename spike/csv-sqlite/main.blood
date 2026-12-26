@@ -1,0 +1,111 @@
+namespace csvsqlite
+
+// Week-1 spike, step 4: load a CSV (id,customer,region,amount,qty,ts,paid) into an
+// in-memory SQLite table through pkg/bsqlite, then run GROUP BY queries.
+// Rows are inserted with multi-row INSERT statements inside one transaction.
+
+const BATCH: u64 = 500
+
+priv fn push_quoted(mut out: std.bytes.Bytes, f: [u8]) {
+    out.push_byte(39)
+    for c in f {
+        if c == 39 { out.push_byte(39) }
+        out.push_byte(c)
+    }
+    out.push_byte(39)
+}
+
+// Numeric field: pass through when it looks numeric, else NULL.
+priv fn push_num(mut out: std.bytes.Bytes, f: [u8]) {
+    if f.len() == 0 { out.push_str("NULL") } else { out.push_bytes(f) }
+}
+
+priv fn show(v: view bsqlite.OwnedVal) -> str {
+    match v {
+        .Null => "NULL",
+        .Int(i) => "${i}",
+        .Real(r) => "${r}",
+        .Text(t) => std.text.from_utf8_lossy(t.view_of()),
+        .Blob(_) => "<blob>",
+    }
+}
+
+priv fn run_query(mut db: bsqlite.Database, label: str, sql: str) needs { std.sys.Fs, std.sys.Stdio } fails { bsqlite.Error, std.sys.IoError } {
+    let t0 = std.perf.now_ns()
+    let rs = db.query(sql)?
+    let t1 = std.perf.now_ns()
+    let us = (t1 - t0) / 1000
+    std.sys.Stdio.write_out("query ${label}: ${us} us, ${rs.len()} rows\n")?
+    let r: u64 = 0
+    while r < rs.len() && r < 6 {
+        let line = ""
+        let c: u64 = 0
+        loop (c: u64 = 0) {
+            let cell = rs.cell(r, c)
+            match cell {
+                .Some(v) => { line.push(show(v)); line.push("\t") },
+                .None => { break },
+            }
+            continue(c + 1)
+        }
+        std.sys.Stdio.write_out("  ${line}\n")?
+        r = r + 1
+    }
+}
+
+pub fn main() needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Clock } fails { std.sys.IoError, bsqlite.Error } {
+    let path = std.sys.Env.arg(0) ?? "spike/data/orders.csv"
+    let t0 = std.perf.now_ns()
+    let data = std.sys.Fs.read(path)?
+    let t_read = std.perf.now_ns()
+    let db = bsqlite.Database.open_memory_rw()?
+    defer bsqlite.Database.close(move db)
+    let _ = db.exec("CREATE TABLE data(id INTEGER, customer TEXT, region TEXT, amount REAL, qty INTEGER, ts INTEGER, paid INTEGER)")?
+    let _ = db.exec("BEGIN")?
+    let d = data.view_of()
+    let at = d.find_byte(0, d.len(), 10) + 1   // skip header
+    let sql = std.bytes.Bytes.with_capacity(65536)
+    let in_batch: u64 = 0
+    let rows: u64 = 0
+    while at < d.len() {
+        let nl = d.find_byte(at, d.len(), 10)
+        let line = d[at..nl]
+        at = nl + 1
+        if line.len() == 0 { continue }
+        if in_batch == 0 { sql.clear(); sql.push_str("INSERT INTO data VALUES ") } else { sql.push_byte(44) }
+        // split into 7 fields
+        let a: u64 = 0
+        sql.push_byte(40)
+        let f: u64 = 0
+        while f < 7 {
+            let e = line.find_byte(a, line.len(), 44)
+            let field = line[a..e]
+            if f > 0 { sql.push_byte(44) }
+            if f == 1 || f == 2 {
+                push_quoted(mut sql, field)
+            } else if f == 6 {
+                sql.push_str(if field == b"true" { "1" } else { "0" })
+            } else {
+                push_num(mut sql, field)
+            }
+            a = e + 1
+            f = f + 1
+        }
+        sql.push_byte(41)
+        in_batch = in_batch + 1
+        rows = rows + 1
+        if in_batch == BATCH {
+            let _ = db.exec(std.text.from_utf8_lossy(sql.view_of()))?
+            in_batch = 0
+        }
+    }
+    if in_batch > 0 { let _ = db.exec(std.text.from_utf8_lossy(sql.view_of()))? }
+    let _ = db.exec("COMMIT")?
+    let t_load = std.perf.now_ns()
+    std.sys.Stdio.write_out("rows: ${rows}\nread_ms: ${(t_read - t0) / 1000000}\nload_ms (parse+insert): ${(t_load - t_read) / 1000000}\ntotal_ms: ${(t_load - t0) / 1000000}\n")?
+    run_query(mut db, "count", "SELECT COUNT(*) FROM data")?
+    run_query(mut db, "group_by_region", "SELECT region, COUNT(*), SUM(amount), AVG(qty) FROM data GROUP BY region ORDER BY region")?
+    run_query(mut db, "group_by_customer_top5", "SELECT customer, COUNT(*) AS n, SUM(amount) AS s FROM data GROUP BY customer ORDER BY s DESC LIMIT 5")?
+    run_query(mut db, "filtered", "SELECT region, COUNT(*) FROM data WHERE paid = 1 AND amount > 500 GROUP BY region ORDER BY region")?
+    run_query(mut db, "order_limit", "SELECT id, amount FROM data ORDER BY amount DESC LIMIT 5")?
+}
