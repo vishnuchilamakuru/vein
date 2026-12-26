@@ -1,6 +1,6 @@
 /* Vein mockup extras: privacy banner, Cmd+K palette, Zen mode, footer links. Placeholders: replace LINKS with real URLs. */
 (function(){
-var LINKS={github:"https://github.com/vishnuchilamakuru/vein",coffee:"https://www.buymeacoffee.com/YOUR-HANDLE",contact:"https://x.com/YOUR-HANDLE"};
+var LINKS={github:"https://github.com/vishnuchilamakuru/vein",coffee:"https://buymeacoffee.com/vishnuchi",contact:"https://x.com/vishnuchi"};
 var PAGES=[["Open file","index.html"],["Open folder (scan, tick, enable)","folder.html"],["Query explorer","explorer.html"],["Field search (JSON)","search.html"],["Column profile","profile.html"],["Saved queries and notes","saved.html"],["Export results","export.html"],["Settings","settings.html"]];
 var win=document.querySelector(".win"); if(!win) return;
 /* prefs: light default, remembered in localStorage (optional) */
@@ -22,7 +22,7 @@ if(tools){
   var b=el("div","privacy","<b>100% local.</b> Your files are read on this machine. Nothing is uploaded, nothing is tracked."); tools.after(b);
 }
 /* footer */
-var f=el("footer","foot","<span>Vein is open source.</span> <a href='"+LINKS.github+"' target='_blank' rel='noopener'>GitHub</a> <a href='"+LINKS.contact+"' target='_blank' rel='noopener'>Contact</a> <a class='coffee' href='"+LINKS.coffee+"' target='_blank' rel='noopener'>Buy me a coffee</a> <span class='mute'>(links are placeholders in this mockup)</span>");
+var f=el("footer","foot","<span>Vein is open source.</span> <a href='"+LINKS.github+"' target='_blank' rel='noopener'>GitHub</a> <a href='"+LINKS.contact+"' target='_blank' rel='noopener'>@vishnuchi on X</a> <a href='"+LINKS.github+"/issues' target='_blank' rel='noopener'>Issues</a> <a class='coffee' href='"+LINKS.coffee+"' target='_blank' rel='noopener'>Buy me a coffee</a>");
 win.after(f);
 /* zen */
 var ex=el("button","zenexit","Exit Zen (Esc)"); ex.type="button"; ex.onclick=function(){zen(false)}; document.body.appendChild(ex);

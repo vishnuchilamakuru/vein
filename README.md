@@ -12,5 +12,3 @@ Status: planning and mockup. No product code yet.
 - `mockups/INDEX.md`: screen map; `mockups/web/index.html`: open in a browser and click through
 - Published mockup (private link): https://claude.ai/artifact/AAhd9iobkWkMNW4EYVmUZT
 
-## Placeholders to replace
-Contact and Buy me a coffee links in `mockups/web/vein-extras.js` (`LINKS`).
