@@ -177,3 +177,27 @@ test "json field query runs through SQL" {
     assert app.res.nrows == 2
     assert app.res.cell(1, 0) == "k2"
 }
+
+test "pretty-printed json array and single object become records" {
+    let root = "/tmp/vein-test-json"
+    let _ = provide { std.sys.Host } { try { std.sys.Fs.create_dir(root)? } catch { std.sys.IoError { .. } => () } }
+    let arr = "[\n  {\n    \"id\": 1,\n    \"user\": { \"email\": \"a@x.io\" },\n    \"note\": \"has ] and } and \\\" quote\",\n    \"items\": [ { \"sku\": \"k1\" } ]\n  },\n  {\n    \"id\": 2\n  },\n  { \"id\": 3, \"user\": { \"email\": \"c@x.io\" } }\n]\n"
+    let obj = "{\n  \"id\": 9,\n  \"tags\": [\"a\", \"b\"]\n}\n"
+    let _ = provide { std.sys.Host } { try { std.sys.write_text("${root}/arr.json", arr)? } catch { std.sys.IoError { .. } => () } }
+    let _ = provide { std.sys.Host } { try { std.sys.write_text("${root}/obj.json", obj)? } catch { std.sys.IoError { .. } => () } }
+    let es = provide { std.sys.Host } { scan(root) }
+    assert es.len() == 2
+    let ia = if es[0].name == "arr.json" { 0 } else { 1 }
+    let t = provide { std.sys.Host } { load_table(es[ia]) }
+    assert t.rows() == 3
+    assert t.cell(1, 0) == "{     \"id\": 2   }"
+    let ix = provide { std.sys.Host } { build_index(es[ia]) }
+    assert ix.records == 3
+    assert filter_fields(ix, "user.email", 0u8, 0).len() == 1
+    assert filter_fields(ix, "items[].sku", 0u8, 0).len() == 1
+    let t2 = provide { std.sys.Host } { load_table(es[1 - ia]) }
+    assert t2.rows() == 1
+    let ix2 = provide { std.sys.Host } { build_index(es[1 - ia]) }
+    assert ix2.records == 1
+    assert filter_fields(ix2, "tags[]", 0u8, 0).len() == 1
+}

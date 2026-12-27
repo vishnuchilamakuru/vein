@@ -1,0 +1,81 @@
+namespace vein
+
+// Real .json files: a top-level array becomes one record per element, anything else is a
+// single record. Each record is written on one line (line breaks outside strings become
+// spaces), so the rest of Vein can treat the result like JSONL.
+
+priv fn jws(c: u8) -> bool { c == 32 || c == 10 || c == 13 || c == 9 }
+
+priv fn jskip(d: [u8], at: u64) -> u64 {
+    let i = at
+    while i < d.len() && jws(d[i]) { i = i + 1 }
+    i
+}
+
+// Index just past the value that starts at `at` (which is not whitespace).
+priv fn jvalue_end(d: [u8], at: u64) -> u64 {
+    let c = d[at]
+    if c == 34 {
+        let i = at + 1
+        while i < d.len() {
+            if d[i] == 34 { return i + 1 }
+            if d[i] == 92 { i = i + 2 } else { i = i + 1 }
+        }
+        return d.len()
+    }
+    if c == 123 || c == 91 {
+        let depth: u64 = 0
+        let i = at
+        while i < d.len() {
+            let x = d[i]
+            if x == 34 {
+                i = jvalue_end(d, i)
+                continue
+            }
+            if x == 123 || x == 91 { depth = depth + 1 }
+            if x == 125 || x == 93 {
+                depth = depth - 1
+                if depth == 0 { return i + 1 }
+            }
+            i = i + 1
+        }
+        return d.len()
+    }
+    let j = at
+    while j < d.len() {
+        let x = d[j]
+        if x == 44 || x == 125 || x == 93 || jws(x) { break }
+        j = j + 1
+    }
+    j
+}
+
+priv fn jpush_flat(mut out: Vec<u8>, d: [u8], s: u64, e: u64) {
+    let i = s
+    while i < e {
+        let c = d[i]
+        out.push(if c == 10 || c == 13 || c == 9 { 32u8 } else { c })
+        i = i + 1
+    }
+    out.push(10u8)
+}
+
+pub fn json_lines(d: [u8]) -> Vec<u8> {
+    let out: Vec<u8> = Vec.new()
+    let i = jskip(d, 0)
+    if i >= d.len() { return out }
+    if d[i] == 91 {
+        i = jskip(d, i + 1)
+        while i < d.len() {
+            if d[i] == 93 { break }
+            if d[i] == 44 { i = jskip(d, i + 1); continue }
+            let e = jvalue_end(d, i)
+            jpush_flat(mut out, d, i, e)
+            i = jskip(d, e)
+        }
+    } else {
+        let e = jvalue_end(d, i)
+        jpush_flat(mut out, d, i, e)
+    }
+    out
+}

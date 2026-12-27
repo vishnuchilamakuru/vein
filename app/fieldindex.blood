@@ -207,11 +207,33 @@ priv fn index_chunks(path: str, mut cx: Ctx) -> u64 needs { std.sys.Fs } fails {
     cx.rec
 }
 
+// Index every non-empty line of an in-memory buffer (the last line may lack a newline).
+priv fn index_lines(d: [u8], mut cx: Ctx) -> u64 {
+    let at: u64 = 0
+    while at < d.len() {
+        let nl = d.find_byte(at, d.len(), 10)
+        let end = if nl >= d.len() { d.len() } else { nl }
+        if end > at {
+            cx.rec = cx.rec + 1
+            let _ = parse_value(d[at..end], 0, mut cx)
+        }
+        at = end + 1
+    }
+    cx.rec
+}
+
 pub fn build_index(e: Entry) -> FieldIndex needs { std.sys.Fs } {
     let t0 = std.perf.now_ns()
     let out = FieldIndex.empty()
     let cx = Ctx { path: Vec.new(), ids: Map.new(), stats: Vec.new(), rec: 0 }
-    let ok = try { index_chunks(e.path, mut cx)? } catch { _ => 0 }
+    let ok = if e.kind == K_JSON {
+        if e.size > MAX_BYTES { 0 } else {
+            let raw = std.sys.Fs.read(e.path) ?? Vec.new()
+            index_lines(json_lines(raw.view_of()).view_of(), mut cx)
+        }
+    } else {
+        try { index_chunks(e.path, mut cx)? } catch { _ => 0 }
+    }
     if ok == 0 { out.error = "Could not read this file."; return out }
     for kv in cx.ids.keys_view() {
         let id = cx.ids.get_cloned(kv.clone()) ?? 0

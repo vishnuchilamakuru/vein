@@ -135,6 +135,7 @@ pub fn load_table(e: Entry) -> Table needs { std.sys.Fs } {
     }
     let t0 = std.perf.now_ns()
     t.data = std.sys.Fs.read(e.path) ?? Vec.new()
+    if e.kind == K_JSON { t.data = json_lines(t.data.view_of()) }
     let d = t.data.view_of()
     let tabular = e.kind == K_CSV || e.kind == K_TSV
     t.delim = if e.kind == K_CSV { 44u8 } else if e.kind == K_TSV { 9u8 } else { 0u8 }
