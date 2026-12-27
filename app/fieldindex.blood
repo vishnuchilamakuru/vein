@@ -154,6 +154,12 @@ pub fn FieldIndex.empty() -> FieldIndex {
     FieldIndex { fields: Vec.new(), records: 0, ms: 0, error: "" }
 }
 
+// The indexed field with this path, or an empty one.
+pub fn field_of(ix: FieldIndex, path: str) -> Field {
+    for i in 0..ix.fields.len() { if ix.fields[i].path == path { return ix.fields[i].clone() } }
+    Field { path: path.clone(), count: 0, types: 0, samples: "" }
+}
+
 pub fn type_names(t: u8) -> str {
     let s = ""
     if t & J_NULL != 0 { s.push("null ") }

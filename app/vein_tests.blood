@@ -225,6 +225,33 @@ test "nested array levels and range filters run through SQL" {
     app.sql = field_sql("day", 3u8, "2024-01-01..2024-12-31")
     provide { std.sys.Host } { run_sql(mut app) }
     assert app.res.nrows == 2
+    // profile of a top-level number: 7 stat rows plus 3 top values
+    app.sql = field_profile_sql("n", "int ", 3, 3)
+    provide { std.sys.Host } { run_sql(mut app) }
+    assert app.res.error == ""
+    assert app.res.nrows == 10
+    assert app.res.cell(0, 0) == "path" && app.res.cell(0, 1) == "n"
+    assert app.res.cell(1, 1) == "int"
+    assert app.res.cell(2, 1) == "3 of 3"
+    assert app.res.cell(3, 1) == "3"
+    assert app.res.cell(4, 1) == "3"
+    assert app.res.cell(5, 1) == "4"
+    assert app.res.cell(6, 1) == "25"
+    assert app.res.cell(7, 0).contains("top: ")
+    // profile of a field inside two array levels: 3 values, 3 distinct
+    app.sql = field_profile_sql("order.lines[].parts[].sku", "str ", 1, 3)
+    provide { std.sys.Host } { run_sql(mut app) }
+    assert app.res.error == ""
+    assert app.res.cell(3, 1) == "3"
+    assert app.res.cell(4, 1) == "3"
+    assert app.res.cell(5, 1) == "p1"
+    assert app.res.cell(6, 1) == "p3"
+    assert field_profile_sql("a[].b[].c[].d[].e[].f", "", 0, 0) == ""
+    // the index lookup finds a field, or gives an empty one
+    let ix = FieldIndex.empty()
+    ix.fields.push(Field { path: "n", count: 3, types: 4, samples: "" })
+    assert field_of(ix.clone(), "n").count == 3
+    assert field_of(ix.clone(), "zz").count == 0
 }
 
 test "pretty-printed json array and single object become records" {

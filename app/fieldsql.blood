@@ -72,9 +72,16 @@ priv fn range_cond(expr: str, val: str) -> str {
     else { "" }
 }
 
-pub fn field_sql(path: str, mode: u8, val: str) -> str {
+priv struct Parts {
+    expr: str,
+    from: str,
+}
+
+// The SQL expression for a field's value and the FROM clause that reaches it. An empty `from`
+// means the path has too many `[]` levels.
+priv fn field_parts(path: str) -> Parts {
     let parts = path.split("[]")
-    if parts.len() > MAX_LEVELS + 1 { return "" }
+    if parts.len() > MAX_LEVELS + 1 { return Parts { expr: "", from: "" } }
     let nested = parts.len() >= 2
     let n = parts.len() - 1
     // one level keeps the alias `e`; deeper paths use e1, e2, ... (each level reads the one before)
@@ -87,6 +94,24 @@ pub fn field_sql(path: str, mode: u8, val: str) -> str {
     } else {
         "json_extract(${last}.value, ${lit(dollar("", tail))})"
     }
+    let from = if !nested { "data" } else {
+        let f = "data"
+        for k in 0..n {
+            let al = if n == 1 { "e" } else { "e${k + 1}" }
+            let src = if k == 0 { "data.line" } else { "e${k}.value" }
+            let sub = parts[k].clone()
+            let sub_path = if k == 0 { dollar(".", sub.clone()) } else { dollar("", sub.clone()) }
+            f = if sub.len() > 0 { "${f}, json_each(${src}, ${lit(sub_path)}) AS ${al}" } else { "${f}, json_each(${src}) AS ${al}" }
+        }
+        f
+    }
+    Parts { expr, from }
+}
+
+pub fn field_sql(path: str, mode: u8, val: str) -> str {
+    let fp = field_parts(path)
+    if fp.from.len() == 0 { return "" }
+    let expr = fp.expr.clone()
     let cond = if mode == M_EQUALS && val.len() > 0 {
         if num_shape(val) != 0 { "${expr} = ${val}" } else { "${expr} = ${lit(val)}" }
     } else if mode == M_CONTAINS && val.len() > 0 {
@@ -96,17 +121,18 @@ pub fn field_sql(path: str, mode: u8, val: str) -> str {
     } else {
         "${expr} IS NOT NULL"
     }
-    let from = if !nested { "data" } else {
-        let f = "data"
-        for k in 0..n {
-            let al = if n == 1 { "e" } else { "e${k + 1}" }
-            let src = if k == 0 { "data.line" } else { "e${k}.value" }
-            let sub = parts[k].clone()
-            let sub_path = if k == 0 { dollar(".", sub.clone()) } else { dollar("", sub.clone()) }
-            let has_path = if k == 0 { sub.len() > 0 } else { sub.len() > 0 }
-            f = if has_path { "${f}, json_each(${src}, ${lit(sub_path)}) AS ${al}" } else { "${f}, json_each(${src}) AS ${al}" }
-        }
-        f
-    }
-    "SELECT ${expr} AS ${ident(path)}, data.line FROM ${from} WHERE ${cond} LIMIT 100"
+    "SELECT ${expr} AS ${ident(path)}, data.line FROM ${fp.from} WHERE ${cond} LIMIT 100"
+}
+
+// Profile of one field as a two-column result (stat, value): what the index knows (types, how many
+// records have it), then, from the data itself, how many values, how many distinct, the smallest and
+// largest, and the 10 most common values. For a field inside an array every item counts as one value.
+// Empty string when the path has too many `[]` levels.
+pub fn field_profile_sql(path: str, types: str, count: u64, records: u64) -> str {
+    let fp = field_parts(path)
+    if fp.from.len() == 0 { return "" }
+    let e = fp.expr.clone()
+    let f = fp.from.clone()
+    let tl = types.trim()
+    "SELECT 'path' AS stat, ${lit(path)} AS value UNION ALL SELECT 'types', ${lit(tl)} UNION ALL SELECT 'records with the field', '${count} of ${records}' UNION ALL SELECT 'values', COUNT(${e}) FROM ${f} UNION ALL SELECT 'distinct values', COUNT(DISTINCT ${e}) FROM ${f} UNION ALL SELECT 'smallest', MIN(${e}) FROM ${f} UNION ALL SELECT 'largest', MAX(${e}) FROM ${f} UNION ALL SELECT * FROM (SELECT 'top: ' || ${e}, COUNT(*) FROM ${f} WHERE ${e} IS NOT NULL GROUP BY ${e} ORDER BY COUNT(*) DESC LIMIT 10)"
 }

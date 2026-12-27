@@ -199,6 +199,7 @@ priv fn draw_fields(s: App, mut v: ui.View<Msg>) {
             chip(mut v, p, "a1", "Where equals", false, Msg.FieldSql { mode: 1 })
             chip(mut v, p, "a2", "Where contains", false, Msg.FieldSql { mode: 2 })
             chip(mut v, p, "a3", "Where in range (a..b)", false, Msg.FieldSql { mode: 3 })
+            chip(mut v, p, "a4", "Profile", false, Msg.FieldSql { mode: 4 })
         }
     } else {
         v.text("shint", "Click a field to show it as a column or filter on its value.", st_muted)
@@ -550,7 +551,10 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Cloc
                 Msg.SelField { ix } => { s.fsel = s.fix.fields[ix].path.clone() },
                 Msg.SetFval { text } => { s.fval = text },
                 Msg.FieldSql { mode } => {
-                    let q = field_sql(s.fsel, mode, s.fval)
+                    let q = if mode == 4 {
+                        let ft = field_of(s.fix.clone(), s.fsel.clone())
+                        field_profile_sql(s.fsel.clone(), type_names(ft.types), ft.count, s.fix.records)
+                    } else { field_sql(s.fsel, mode, s.fval) }
                     if s.table.error.len() > 0 {
                         s.res = Res.failed("This file is too big to query with SQL. Field search still works.")
                         s.show_res = true
