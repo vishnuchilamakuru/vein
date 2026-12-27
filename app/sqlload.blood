@@ -103,6 +103,8 @@ priv fn create_table(mut db: bsqlite.Database, t: Table, kinds: Vec<u8>) needs {
 // Insert rows [from, to) in one transaction.
 priv fn insert_rows(mut db: bsqlite.Database, t: Table, kinds: Vec<u8>, from: u64, to: u64) needs { std.sys.Fs } fails { bsqlite.Error } {
     let ncol = t.names.len()
+    // The cache is a scratch file that is rebuilt on every load, so skip the fsync waits.
+    let _ = db.exec("PRAGMA synchronous=OFF")?
     let _ = db.exec("BEGIN")?
     let sql = std.bytes.Bytes.with_capacity(65536)
     let in_batch: u64 = 0

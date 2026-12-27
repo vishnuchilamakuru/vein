@@ -64,3 +64,5 @@ A running log so any session (human or agent) can pick the project up cold.
 
 ## Links
 - Repo: https://github.com/vishnuchilamakuru/vein
+- 2026-12-27: Faster SQL load (branch `feat/sqlite-sync-off`). Each load slice sets `PRAGMA synchronous=OFF` before its transaction; the cache file is scratch and rebuilt on every load, so durability is not needed. 1M-row `orders.csv`, release test build: load 2.26 s to 1.82 s (one run each). `PRAGMA journal_mode=OFF` was tried too and made the load fail (not investigated), so it is not used. Threads were measured and rejected for this step: building the INSERT text is 212 ms of the 2.26 s, the rest is SQLite parsing and inserting on one thread.
+
