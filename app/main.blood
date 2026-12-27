@@ -4,7 +4,7 @@ namespace vein
 // selected one in a virtual grid with a column header. Light theme. Usage: vein [file-or-folder]
 
 @derive(Eq, Show)
-pub enum Msg { DelFlt { i: u64 }, EditFlt { i: u64 }, DelSort, ClearFlt, PickCol { c: u64 }, ColSql { mode: u8 }, SetKey { key: str }, SetDelim { d: u8 }, SetEnc { e: u8 }, TableStep { gen: u64 }, SelField { ix: u64 }, SetFval { text: str }, FieldSql { mode: u8 }, ShowFields, ShowRows, SetFq { text: str }, ToggleType { bit: u8 }, SetPct { pct: u64 }, Open { ix: u64 }, Wheel { dy: f32 }, Page { dir: i64 }, Home, End, Quit, SetSql { text: str }, Run, Browse, IndexStep { gen: u64 }, LoadStep { gen: u64 }, CancelJob, ToggleTheme, OpenMenu, CloseMenu, SetMq { text: str }, MenuMove { d: i64 }, MenuRun, MenuPick { ix: u64 }, ColDrag { res: bool, c: u64, kind: u8, dx: f32 }, Step { dir: i64 }, FitCol { res: bool, c: u64 }, QueryPoll { gen: u64 }, FitAll, ToggleFollow, ThemePoll, ShowSettings, HideSettings, ResetWidths, PickField { ix: u64 }, OpenPath { path: str } }
+pub enum Msg { PickVal { r: u64 }, DelFlt { i: u64 }, EditFlt { i: u64 }, DelSort, ClearFlt, PickCol { c: u64 }, ColSql { mode: u8 }, SetKey { key: str }, SetDelim { d: u8 }, SetEnc { e: u8 }, TableStep { gen: u64 }, SelField { ix: u64 }, SetFval { text: str }, FieldSql { mode: u8 }, ShowFields, ShowRows, SetFq { text: str }, ToggleType { bit: u8 }, SetPct { pct: u64 }, Open { ix: u64 }, Wheel { dy: f32 }, Page { dir: i64 }, Home, End, Quit, SetSql { text: str }, Run, Browse, IndexStep { gen: u64 }, LoadStep { gen: u64 }, CancelJob, ToggleTheme, OpenMenu, CloseMenu, SetMq { text: str }, MenuMove { d: i64 }, MenuRun, MenuPick { ix: u64 }, ColDrag { res: bool, c: u64, kind: u8, dx: f32 }, Step { dir: i64 }, FitCol { res: bool, c: u64 }, QueryPoll { gen: u64 }, FitAll, ToggleFollow, ThemePoll, ShowSettings, HideSettings, ResetWidths, PickField { ix: u64 }, OpenPath { path: str } }
 
 pub struct App {
     root: str,
@@ -47,7 +47,7 @@ pub struct App {
     menu_sel: u64,
     rs_base: f32,
     settings_on: bool, tpoll: bool, cmc: u64,
-    flts: Vec<Flt>, fedit: u64, srt: str, srtd: bool,
+    flts: Vec<Flt>, fedit: u64, srt: str, srtd: bool, dcol: str,
 }
 
 priv fn run_sql(mut s: App) needs { std.sys.Fs, std.sys.Clock } {
@@ -107,6 +107,7 @@ priv fn start_run(mut s: App, mut cmds: ui.Cmds<Msg>) needs { std.sys.Fs, std.sy
 
 // Rebuild the query from the active filters and sort and run it; with none left, back to the table.
 priv fn run_cm(mut s: App, mut cmds: ui.Cmds<Msg>) needs { std.sys.Fs, std.sys.Clock, std.sys.Env, std.sys.Process } {
+    s.dcol = ""
     if s.flts.len() == 0 && s.srt.len() == 0 { s.show_res = false; return }
     if s.table.error.len() > 0 {
         s.res = Res.failed("This file is too big to query with SQL.")
@@ -133,6 +134,7 @@ priv fn open_with(mut s: App, ix: u64, delim: u8, enc: u8, key: str) needs { std
     s.fedit = 0
     s.srt = ""
     s.srtd = false
+    s.dcol = ""
     stop_query(mut s)
     s.sel = ix
     s.db_for = 0
@@ -601,7 +603,7 @@ priv fn draw(s: App, mut v: ui.View<Msg>) {
                         v.field("sql", "SELECT * FROM data LIMIT 100", s.sql, ui.FieldSpec { w: .Fill, h: .Fixed(34.0), style: st_in }, |move text| Msg.SetSql { text })
                         v.on_key(ui.KeyIn.Enter, ui.Mods {}, Msg.Run)
                         kit_primary(mut v, p, "run", "Run", Msg.Run)
-                        v.col("tm", ui.Box { w: .Hug }) { mut v => v.text("t", if s.show_res { "result in ${s.res.ms} ms" } else { "Opened in ${t.load_ms} ms" }, st_muted) }
+                        v.col("tm", ui.Box { w: .Hug }) { mut v => v.text("t", if s.show_res { if s.dcol.len() > 0 { "result in ${s.res.ms} ms. Click a value to filter by it" } else { "result in ${s.res.ms} ms" } } else { "Opened in ${t.load_ms} ms" }, st_muted) }
                         if s.lon {
                             v.text("lp", "Loading ${load_pct(s.ljob)}%", st_muted)
                             chip(mut v, p, "lcancel", "Cancel", false, Msg.CancelJob)
@@ -654,10 +656,12 @@ priv fn draw(s: App, mut v: ui.View<Msg>) {
                                             .Wheel { dy, .. } => ui.Reply.Send(Msg.Wheel { dy }),
                                             _ => ui.Reply.Pass,
                                         } })
+                                        let st_hov = v.style(ui.Style { hover_bg: .Some(p.sel) })
                                         let at = q.list.shown()
                                         v.list("rrows", ui.Box { h: .Fill }, at) { mut v =>
                                             for r in at.first..at.end {
-                                                v.row_ix(r, ui.Box { h: .Fixed(ROW_H), align: .Center, style: if r % 2 == 1 { st_zebra } else { st_row } }) { mut v =>
+                                                v.row_ix(r, ui.Box { h: .Fixed(ROW_H), align: .Center, style: if s.dcol.len() > 0 { st_hov } else if r % 2 == 1 { st_zebra } else { st_row } }) { mut v =>
+                                                    if s.dcol.len() > 0 { v.on_click(Msg.PickVal { r }) }
                                                     for c in 0..q.names.len() {
                                                         v.row_ix(c, ui.Box { w: .Fixed(q.widths[c]), justify: if kq[c] == 1u8 || kq[c] == 2u8 { ui.Justify.End } else { ui.Justify.Start } }) { mut v => v.text("t", q.cell(r, c), st_cell) }
                                                     }
@@ -731,7 +735,7 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Cloc
     let cfg_path = settings_path()
     let cfg = settings_load(cfg_path.clone())
     let start_dark = if cfg.follow { os_dark() ?? cfg.dark } else { cfg.dark }
-    let app = App { root, entries, sel: 0, table: Table.empty(), has_table: false, sql: "", db_for: 0, res: Res.empty(), show_res: false, cache: my_cache.clone(), view: 0, fix: FieldIndex.empty(), fix_for: 0, fq: "", fmask: 0, fpct: 0, fsel: "", fval: "", ijob: index_idle(), ion: false, tjob: table_idle(), ov_delim: 0u8, ov_enc: 0u8, ov_key: "", ton: false, tsched: false, gen: 0, ljob: load_idle(), lon: false, qon: false, qpid: 0, qout: "${my_cache}.q.out", dark: start_dark, cfg: cfg.clone(), cfg_path, menu_on: false, menu_q: "", menu_sel: 0, rs_base: 0.0, settings_on: false, tpoll: false, cmc: 0, flts: Vec.new(), fedit: 0, srt: "", srtd: false }
+    let app = App { root, entries, sel: 0, table: Table.empty(), has_table: false, sql: "", db_for: 0, res: Res.empty(), show_res: false, cache: my_cache.clone(), view: 0, fix: FieldIndex.empty(), fix_for: 0, fq: "", fmask: 0, fpct: 0, fsel: "", fval: "", ijob: index_idle(), ion: false, tjob: table_idle(), ov_delim: 0u8, ov_enc: 0u8, ov_key: "", ton: false, tsched: false, gen: 0, ljob: load_idle(), lon: false, qon: false, qpid: 0, qout: "${my_cache}.q.out", dark: start_dark, cfg: cfg.clone(), cfg_path, menu_on: false, menu_q: "", menu_sel: 0, rs_base: 0.0, settings_on: false, tpoll: false, cmc: 0, flts: Vec.new(), fedit: 0, srt: "", srtd: false, dcol: "" }
     if app.entries.len() > 0 { open_entry(mut app, 0) }
     let cache_path = app.cache.clone()
     let code = provide { ui.WindowHost } {
@@ -750,7 +754,7 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Cloc
                     if found < s.entries.len() { open_entry(mut s, found) }
                 },
                 Msg.SetSql { text } => { s.sql = text },
-                Msg.Run => { start_run(mut s, mut cmds) },
+                Msg.Run => { s.dcol = ""; start_run(mut s, mut cmds) },
                 Msg.Browse => { s.show_res = false },
                 Msg.ShowRows => { s.view = 0 },
                 Msg.SelField { ix } => { s.fsel = s.fix.fields[ix].path.clone() },
@@ -759,6 +763,7 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Cloc
                 Msg.ColSql { mode } => {
                     if s.cmc > 0 && s.cmc <= s.table.names.len() {
                         let name = s.table.names[s.cmc - 1].clone()
+                        s.dcol = ""
                         if mode == 0u8 || mode == 1u8 {
                             s.srt = name
                             s.srtd = mode == 1u8
@@ -774,9 +779,16 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Cloc
                             s.res = Res.failed("This file is too big to query with SQL.")
                             s.show_res = true
                         } else {
+                            if mode == 2u8 { s.dcol = name.clone() }
                             s.sql = cm_sql(name, mode, s.fval.clone())
                             start_run(mut s, mut cmds)
                         }
+                    }
+                },
+                Msg.PickVal { r } => {
+                    if s.show_res && s.dcol.len() > 0 && r < s.res.nrows {
+                        s.flts.push(flt_new(s.dcol.clone(), 3u8, s.res.cell(r, 0)))
+                        run_cm(mut s, mut cmds)
                     }
                 },
                 Msg.DelFlt { i } => {
@@ -804,6 +816,7 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Cloc
                     }
                 },
                 Msg.FieldSql { mode } => {
+                    s.dcol = ""
                     let q = if mode == 4 {
                         let ft = field_of(s.fix.clone(), s.fsel.clone())
                         field_profile_sql(s.fsel.clone(), type_names(ft.types), ft.count, s.fix.records)
