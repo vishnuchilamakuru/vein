@@ -1,27 +1,32 @@
 # Vein: to-do and handover (2026-12-27)
 
-State: v0.1 skeleton is on main (7a8ac40, pushed). Branch `spike/csv-eval` (5c242c7) is LOCAL ONLY, not pushed, no PR: it adds `spike/csv-eval`, a RESULTS.md section and a DECISIONS.md line. Push and open a PR when wanted.
-Blood 0.0.24 is at `~/self/tools/blood/dist/blood`; PATH line: `export PATH="$HOME/self/tools/blood/dist:$PATH"`. Test data is in `spike/data/` (gitignored; regenerate with `spike/tools/gen_jsonl.py` and `gen_csv.py`). Details: `spike/RESULTS.md`, `docs/DECISIONS.md`.
+State: `main` = `origin/main` at 89656c3. v0.1 app is in `app/`: folder or file open, virtual grid, SQL bar, JSON field search with actions, real `.json` files (including `{"data": [...]}` wrappers), CSV robustness (BOM, delimiter sniffing, ragged rows, Latin-1), background slicing with progress and Cancel, dark theme, Cmd+K palette. 17 tests pass (`cd app && blood test`).
+Blood 0.0.24 is at `~/self/tools/blood/dist/blood`; PATH line: `export PATH="$HOME/self/tools/blood/dist:$PATH"`. Build: `cd app && blood build vein.main -o /tmp/vein-bin`. Test data is in `spike/data/` (gitignored; regenerate with `spike/tools/gen_jsonl.py` and `gen_csv.py`). Details: `spike/RESULTS.md`, `docs/DECISIONS.md` (one entry per feature).
 
 ## Do by hand (needs the user)
-- [ ] Cold-cache run of the field indexer: `sudo purge`, then `/usr/bin/time -l <fieldindex binary> spike/data/events.jsonl` (build from `spike/field-index`). Send the wall time; record it in `spike/RESULTS.md` step 3. (sudo password was declined in the agent, so it must be run by the user.)
-- [ ] Judge trackpad scrolling smoothness by eye in the live `gridui` window (`pkg/ui` has no present-time counter).
+- [ ] The live look: run `/tmp/vein-bin spike/data` and check progress text and Cancel on `orders.csv` (SQL) and `events.jsonl` (Fields), dark theme (especially the text inputs), the Cmd+K palette (does the box need a click before typing?), a semicolon CSV, layout, focus and Enter. Everything since the skeleton was only checked headless.
+- [ ] Judge trackpad scrolling smoothness by eye.
+- [ ] Cold-cache run of the field indexer: `sudo purge`, then time the index of `spike/data/events.jsonl` (needs the user's sudo password).
 - [ ] Add the PATH line above to the shell profile.
-- [ ] Decide: push `spike/csv-eval` and open a PR, or merge locally.
+- [ ] GitHub privacy: turn on "Keep my email addresses private" and "Block command line pushes that expose my email".
+
+## Next features
+- [ ] Column resize and keyboard paging.
+- [ ] Remember the theme (needs a small settings file), then a Settings page.
+- [ ] Cancel a long running query; delete the scratch cache file (`/tmp/vein-cache.db`) on exit.
+- [ ] Palette extras: field-search items, recent files, fuzzy ranking.
+- [ ] Field search: open profile, range filters, more than one `[]` level, copy path (no clipboard call in the UI package so far).
+- [ ] JSON: pick the wrapped array by hand, keep sibling members as columns.
+- [ ] CSV: manual delimiter or encoding override, UTF-16, Windows-1252 specifics, comment lines.
+- [ ] Reading a big file into memory (`load_table`) and a `.json` index are still one blocking step.
+- [ ] Demo video, best after the live look.
+- [ ] Follow the system light/dark setting.
 
 ## Spike measurements still open
 - [ ] Keyset paging (SQL window) on a 1M-row result via bsqlite.
 - [ ] JOIN across two 1M-row tables in bsqlite (RIGHT/FULL joins are unsupported).
-
-## Wire into the app (from the spike results)
-- [ ] Use `pkg/csv` as the CSV/TSV loader (replace the unquoted splitter in `spike/csv-sqlite`): skip BOM with `csv.bom_len`, call `unescape_into` for doubled quotes, pad ragged rows, surface `UnclosedQuote`/`FieldTooLarge`/`TooManyFields` as friendly errors.
-- [ ] Delimiter sniffing: pkg/csv has none; promote the prototype in `spike/csv-eval/main.blood` (`, TAB ; |`, first 200 rows).
-- [ ] CSV type inference (INTEGER/REAL/TEXT) for the SQLite table; header detection.
-- [ ] JSONL field index: malformed-line handling, wire into the app's field browser.
-- [ ] bsqlite dialect gaps to design around: no `WITH RECURSIVE`, RIGHT/FULL/NATURAL joins, REGEXP, `json_group_array`/`json_group_object`, `jsonb_*`, ATTACH, EXPLAIN, ANALYZE.
-- [ ] Grid: variable-width columns, resize, selection, horizontal scroll (not available on Linux in pkg/ui).
-- [ ] Other encodings (UTF-16, Latin-1) and comment lines in CSV.
+- bsqlite gaps to design around: no `WITH RECURSIVE`, RIGHT/FULL/NATURAL joins, REGEXP, `json_group_array`/`json_group_object`, `jsonb_*`, ATTACH, EXPLAIN, ANALYZE.
 
 ## Older open items
-- [ ] Verify README/footer links are final (main has MIT license + real repo link + coffee/contact links; check nothing still a placeholder).
-- [ ] Republish the mockup artifact (https://claude.ai/artifact/AAhd9iobkWkMNW4EYVmUZT) from a staging copy if the mockup changes.
+- [ ] Verify README/footer links are final (nothing still a placeholder).
+- [ ] Republish the mockup artifact (https://claude.ai/artifact/AAhd9iobkWkMNW4EYVmUZT) if the mockup changes.
