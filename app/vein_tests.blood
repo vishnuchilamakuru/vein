@@ -113,3 +113,26 @@ test "run_sql fills the result grid and reports a SQL error" {
     let sh = ui.FakeShell {}
     let _ = w.step_with(app, mut sh, ui.OutlineText {}, draw)
 }
+
+test "field index finds paths, types and presence" {
+    let root = "/tmp/vein-test-fields"
+    let _ = provide { std.sys.Host } { try { std.sys.Fs.create_dir(root)? } catch { std.sys.IoError { .. } => () } }
+    let body = "{\"id\":1,\"user\":{\"email\":\"a@x.io\"},\"items\":[{\"sku\":\"k1\"},{\"sku\":\"k2\"}],\"score\":5}\n{\"id\":2,\"score\":\"high\"}\n{\"id\":3,\"user\":{\"email\":\"b@x.io\",\"age\":30}}"
+    let _ = provide { std.sys.Host } { try { std.sys.write_text("${root}/f.jsonl", body)? } catch { std.sys.IoError { .. } => () } }
+    let es = provide { std.sys.Host } { scan(root) }
+    let ix = provide { std.sys.Host } { build_index(es[0]) }
+    assert ix.error.len() == 0
+    assert ix.records == 3
+    let hit = filter_fields(ix, "email", 0u8, 0)
+    assert hit.len() == 1
+    assert ix.fields[hit[0]].path == "user.email"
+    assert ix.fields[hit[0]].count == 2
+    let sk = filter_fields(ix, "items[].sku", 0u8, 0)
+    assert sk.len() == 1
+    assert ix.fields[sk[0]].count == 1
+    let sc = filter_fields(ix, "score", 0u8, 0)
+    assert ix.fields[sc[0]].types == type_bit("int") | type_bit("str")
+    assert filter_fields(ix, "u*.age", 0u8, 0).len() == 1
+    assert filter_fields(ix, "", type_bit("float"), 0).len() == 0
+    assert filter_fields(ix, "", 0u8, 60).len() == 4
+}
