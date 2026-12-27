@@ -1,0 +1,35 @@
+namespace vein
+
+// Colors for the light and dark looks. Every screen reads its colors from one Pal.
+
+pub struct Pal {
+    bg: ui.Color,
+    ink: ui.Color,
+    muted: ui.Color,
+    line: ui.Color,
+    panel: ui.Color,
+    hover: ui.Color,
+    accent: ui.Color,
+    on_accent: ui.Color,
+    sel: ui.Color,
+    chip_on_fg: ui.Color,
+    chip_off_fg: ui.Color,
+}
+
+priv fn hex(h: u32) -> ui.Color { ui.Color.from_rgb(h, 1.0) }
+
+pub fn pal(dark: bool) -> Pal {
+    if dark {
+        Pal {
+            bg: hex(0x18181bu32), ink: hex(0xf4f4f5u32), muted: hex(0xa1a1aau32), line: hex(0x3f3f46u32),
+            panel: hex(0x27272au32), hover: hex(0x3f3f46u32), accent: hex(0xef4444u32), on_accent: hex(0xffffffu32),
+            sel: hex(0x4c1d1du32), chip_on_fg: hex(0xfecacau32), chip_off_fg: hex(0xd4d4d8u32),
+        }
+    } else {
+        Pal {
+            bg: hex(0xffffffu32), ink: hex(0x18181bu32), muted: hex(0x71717au32), line: hex(0xe4e4e7u32),
+            panel: hex(0xf4f4f5u32), hover: hex(0xe4e4e7u32), accent: hex(0xdc2626u32), on_accent: hex(0xffffffu32),
+            sel: hex(0xfee2e2u32), chip_on_fg: hex(0x991b1bu32), chip_off_fg: hex(0x52525bu32),
+        }
+    }
+}
