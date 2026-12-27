@@ -31,6 +31,8 @@ pub struct App {
     ljob: LoadJob,
     lon: bool,
     dark: bool,
+    cfg: Settings,
+    cfg_path: str,
     menu_on: bool,
     menu_q: str,
     menu_sel: u64,
@@ -84,6 +86,9 @@ priv fn open_entry(mut s: App, ix: u64) needs { std.sys.Fs } {
     s.gen = s.gen + 1
     s.table = load_table(s.entries[ix])
     s.has_table = true
+    // saved column widths apply only when the column count still matches
+    let .Some(ws) = settings_widths(s.cfg.clone(), s.entries[ix].path.clone()) else { return }
+    if ws.len() == s.table.widths.len() { s.table.widths = ws }
 }
 
 // Run the k-th visible palette item by sending its Msg, then close the palette.
@@ -382,7 +387,9 @@ priv fn draw(s: App, mut v: ui.View<Msg>) {
 pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Clock } {
     let root = std.sys.Env.arg(0) ?? "."
     let entries = scan(root)
-    let app = App { root, entries, sel: 0, table: Table.empty(), has_table: false, sql: "", db_for: 0, res: Res.empty(), show_res: false, cache: CACHE_PATH, view: 0, fix: FieldIndex.empty(), fix_for: 0, fq: "", fmask: 0, fpct: 0, fsel: "", fval: "", ijob: index_idle(), ion: false, gen: 0, ljob: load_idle(), lon: false, dark: false, menu_on: false, menu_q: "", menu_sel: 0, rs_base: 0.0 }
+    let cfg_path = settings_path()
+    let cfg = settings_load(cfg_path.clone())
+    let app = App { root, entries, sel: 0, table: Table.empty(), has_table: false, sql: "", db_for: 0, res: Res.empty(), show_res: false, cache: CACHE_PATH, view: 0, fix: FieldIndex.empty(), fix_for: 0, fq: "", fmask: 0, fpct: 0, fsel: "", fval: "", ijob: index_idle(), ion: false, gen: 0, ljob: load_idle(), lon: false, dark: cfg.dark, cfg: cfg.clone(), cfg_path, menu_on: false, menu_q: "", menu_sel: 0, rs_base: 0.0 }
     if app.entries.len() > 0 { open_entry(mut app, 0) }
     provide { ui.WindowHost } {
         ui.app.run("Vein", 1100.0, 700.0, app, draw, |mut s, move msg, mut cmds| {
@@ -458,8 +465,14 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Cloc
                 },
                 Msg.MenuRun => { menu_pick(mut s, mut cmds, s.menu_sel) },
                 Msg.MenuPick { ix } => { menu_pick(mut s, mut cmds, ix) },
-                Msg.ColDrag { res, c, kind, dx } => { apply_drag(mut s, res, c, kind, dx) },
-                Msg.ToggleTheme => { s.dark = !s.dark },
+                Msg.ColDrag { res, c, kind, dx } => {
+                    apply_drag(mut s, res, c, kind, dx)
+                    if kind == 2 && !res && s.has_table {
+                        settings_put(mut s.cfg, s.entries[s.sel].path.clone(), widths_text(s.table.widths.clone()))
+                        settings_save(s.cfg_path.clone(), s.cfg.clone())
+                    }
+                },
+                Msg.ToggleTheme => { s.dark = !s.dark; s.cfg.dark = s.dark; settings_save(s.cfg_path.clone(), s.cfg.clone()) },
                 Msg.CancelJob => { s.lon = false; s.ion = false; s.gen = s.gen + 1; s.view = 0 },
                 Msg.SetFq { text } => { s.fq = text },
                 Msg.ToggleType { bit } => { s.fmask = s.fmask ^ bit },

@@ -1,0 +1,146 @@
+// Settings file: theme and per-file column widths, kept as plain text lines.
+//   dark=1
+//   w<TAB><file path><TAB>120,80,200
+// Unknown or damaged lines are skipped. The file lives at $VEIN_SETTINGS, else $HOME/.config/vein/settings.txt.
+
+pub struct Settings {
+    pub dark: bool,
+    pub files: Vec<str>,
+    pub wstr: Vec<str>,
+}
+
+pub fn Settings.empty() -> Settings {
+    Settings { dark: false, files: Vec.new(), wstr: Vec.new() }
+}
+
+// Digits of `s` as a number; any other byte gives None.
+priv fn cfg_num(s: str) -> Option<u64> {
+    if s.len() == 0 { return Option.None }
+    let n: u64 = 0
+    let i: u64 = 0
+    while i < s.len() {
+        let b = s.byte(i)
+        if b < 48u8 || b > 57u8 { return Option.None }
+        n = n * 10 + (b - 48u8).to_u64()
+        i = i + 1
+    }
+    Option.Some(n)
+}
+
+// Widths text "120,80" to values; None when any part is not a number.
+pub fn widths_parse(s: str) -> Option<Vec<f32>> {
+    let out: Vec<f32> = Vec.new()
+    let start: u64 = 0
+    let i: u64 = 0
+    while i <= s.len() {
+        if i == s.len() || s.byte(i) == 44u8 {
+            let part = s[start..i]
+            let .Some(n) = cfg_num(part) else { return Option.None }
+            out.push(n.to_f32())
+            start = i + 1
+        }
+        i = i + 1
+    }
+    Option.Some(out)
+}
+
+pub fn widths_text(ws: Vec<f32>) -> str {
+    let out = ""
+    let i: u64 = 0
+    while i < ws.len() {
+        let n = ws[i].to_u64()
+        out = if i == 0 { "${n}" } else { "${out},${n}" }
+        i = i + 1
+    }
+    out
+}
+
+pub fn settings_parse(text: str) -> Settings {
+    let cfg = Settings.empty()
+    let start: u64 = 0
+    let i: u64 = 0
+    while i <= text.len() {
+        if i == text.len() || text.byte(i) == 10u8 {
+            let line = text[start..i]
+            start = i + 1
+            if line == "dark=1" { cfg.dark = true }
+            else if line.len() > 2 && line.byte(0) == 119u8 && line.byte(1) == 9u8 {
+                // "w<TAB>path<TAB>widths": the last tab splits path from widths
+                let cut: u64 = 0
+                let j: u64 = 2
+                while j < line.len() { if line.byte(j) == 9u8 { cut = j }; j = j + 1 }
+                if cut > 2 {
+                    let path = line[2..cut].clone()
+                    let ws = line[cut + 1..line.len()].clone()
+                    if widths_parse(ws.clone()).is_some() { settings_put(mut cfg, path, ws) }
+                }
+            }
+        }
+        i = i + 1
+    }
+    cfg
+}
+
+pub fn settings_put(mut cfg: Settings, move path: str, move ws: str) {
+    let i: u64 = 0
+    while i < cfg.files.len() {
+        if cfg.files[i] == path.clone() { cfg.wstr[i] = ws.clone(); return }
+        i = i + 1
+    }
+    cfg.files.push(path)
+    cfg.wstr.push(ws)
+}
+
+pub fn settings_widths(cfg: Settings, path: str) -> Option<Vec<f32>> {
+    let i: u64 = 0
+    while i < cfg.files.len() {
+        if cfg.files[i] == path { return widths_parse(cfg.wstr[i].clone()) }
+        i = i + 1
+    }
+    Option.None
+}
+
+pub fn settings_render(cfg: Settings) -> str {
+    let out = if cfg.dark { "dark=1\n" } else { "dark=0\n" }
+    let i: u64 = 0
+    while i < cfg.files.len() {
+        out = "${out}w\t${cfg.files[i]}\t${cfg.wstr[i]}\n"
+        i = i + 1
+    }
+    out
+}
+
+pub fn settings_path() -> str needs { std.sys.Env } {
+    let p = std.sys.Env.var("VEIN_SETTINGS") ?? ""
+    if p.len() > 0 { return p }
+    let h = std.sys.Env.var("HOME") ?? ""
+    if h.len() == 0 { return "" }
+    "${h}/.config/vein/settings.txt"
+}
+
+pub fn settings_load(path: str) -> Settings needs { std.sys.Fs } {
+    if path.len() == 0 { return Settings.empty() }
+    let text = try { std.sys.Fs.read_text(path)? } catch { _ => "" }
+    settings_parse(text)
+}
+
+// Best effort: a failed save is ignored (read-only home, missing parent).
+pub fn settings_save(path: str, cfg: Settings) needs { std.sys.Fs } {
+    if path.len() == 0 { return }
+    let n = path.len()
+    let k: u64 = 0
+    let j: u64 = 0
+    while j < n { if path.byte(j) == 47u8 { k = j }; j = j + 1 }
+    if k > 0 {
+        let dir = path[0..k]
+        // create each missing directory level
+        let a: u64 = 1
+        while a <= dir.len() {
+            if a == dir.len() || dir.byte(a) == 47u8 {
+                let _ = try { std.sys.Fs.create_dir(dir[0..a])? } catch { _ => () }
+            }
+            a = a + 1
+        }
+    }
+    let _ = try { std.sys.write_text(path, settings_render(cfg))? } catch { _ => () }
+}
