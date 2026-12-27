@@ -529,6 +529,22 @@ test "fit column: content width, clamped, table and result, saved" {
     assert app.res.widths[0] == 95.0
     // out-of-range column is ignored
     apply_fit(mut app, false, 9)
+    // fit all: table columns reset to defaults first, then every column is fitted
+    app.table.widths[1] = 100.0
+    app.table.widths[2] = 100.0
+    apply_fit_all(mut app)
+    assert app.table.widths[0] == 40.0 && app.table.widths[1] == 770.0 && app.table.widths[2] == 1200.0
+    // with a result showing, only the result grid is fitted
+    app.res.widths[0] = 500.0
+    app.show_res = true
+    apply_fit_all(mut app)
+    assert app.res.widths[0] == 95.0 && app.table.widths[1] == 770.0
+    app.show_res = false
+    // the palette lists the command
+    let pit = pal_items(app.entries.clone(), false, false, Vec.new())
+    let has_fit = false
+    for i in 0..pit.len() { if pit[i].msg == Msg.FitAll { has_fit = true } }
+    assert has_fit
     // the message path saves the fitted table widths
     provide { std.sys.Host } { save_table_widths(mut app) }
     let back = provide { std.sys.Host } { settings_load(cp) }

@@ -4,7 +4,7 @@ namespace vein
 // selected one in a virtual grid with a column header. Light theme. Usage: vein [file-or-folder]
 
 @derive(Eq, Show)
-pub enum Msg { SelField { ix: u64 }, SetFval { text: str }, FieldSql { mode: u8 }, ShowFields, ShowRows, SetFq { text: str }, ToggleType { bit: u8 }, SetPct { pct: u64 }, Open { ix: u64 }, Wheel { dy: f32 }, Page { dir: i64 }, Home, End, Quit, SetSql { text: str }, Run, Browse, IndexStep { gen: u64 }, LoadStep { gen: u64 }, CancelJob, ToggleTheme, OpenMenu, CloseMenu, SetMq { text: str }, MenuMove { d: i64 }, MenuRun, MenuPick { ix: u64 }, ColDrag { res: bool, c: u64, kind: u8, dx: f32 }, Step { dir: i64 }, FitCol { res: bool, c: u64 }, QueryPoll { gen: u64 }, ShowSettings, HideSettings, ResetWidths, PickField { ix: u64 }, OpenPath { path: str } }
+pub enum Msg { SelField { ix: u64 }, SetFval { text: str }, FieldSql { mode: u8 }, ShowFields, ShowRows, SetFq { text: str }, ToggleType { bit: u8 }, SetPct { pct: u64 }, Open { ix: u64 }, Wheel { dy: f32 }, Page { dir: i64 }, Home, End, Quit, SetSql { text: str }, Run, Browse, IndexStep { gen: u64 }, LoadStep { gen: u64 }, CancelJob, ToggleTheme, OpenMenu, CloseMenu, SetMq { text: str }, MenuMove { d: i64 }, MenuRun, MenuPick { ix: u64 }, ColDrag { res: bool, c: u64, kind: u8, dx: f32 }, Step { dir: i64 }, FitCol { res: bool, c: u64 }, QueryPoll { gen: u64 }, FitAll, ShowSettings, HideSettings, ResetWidths, PickField { ix: u64 }, OpenPath { path: str } }
 
 pub struct App {
     root: str,
@@ -278,6 +278,15 @@ pub fn apply_fit(mut s: App, res: bool, c: u64) {
         if c < s.res.widths.len() { s.res.widths[c] = Res.fit_width(s.res, c) }
     } else if s.has_table && c < s.table.widths.len() {
         s.table.widths[c] = Table.fit_width(s.table, c)
+    }
+}
+
+// Fit every column of the grid that is showing (SQL result or table) to its content.
+pub fn apply_fit_all(mut s: App) {
+    if s.show_res {
+        for c in 0..s.res.widths.len() { s.res.widths[c] = Res.fit_width(s.res, c) }
+    } else if s.has_table {
+        for c in 0..s.table.widths.len() { s.table.widths[c] = Table.fit_width(s.table, c) }
     }
 }
 
@@ -586,6 +595,10 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Cloc
                 Msg.FitCol { res, c } => {
                     apply_fit(mut s, res, c)
                     if !res { save_table_widths(mut s) }
+                },
+                Msg.FitAll => {
+                    apply_fit_all(mut s)
+                    if !s.show_res { save_table_widths(mut s) }
                 },
                 Msg.ToggleTheme => { s.dark = !s.dark; s.cfg.dark = s.dark; settings_save(s.cfg_path.clone(), s.cfg.clone()) },
                 Msg.CancelJob => { stop_query(mut s); s.lon = false; s.ion = false; s.gen = s.gen + 1; s.view = 0 },
