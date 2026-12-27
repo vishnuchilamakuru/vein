@@ -185,26 +185,17 @@ priv fn menu_pick(mut s: App, mut cmds: ui.Cmds<Msg>, k: u64) {
 priv fn is_json(k: u8) -> bool { k == K_JSON || k == K_JSONL }
 priv fn is_csv(k: u8) -> bool { k == K_CSV || k == K_TSV }
 
-priv fn chip(mut v: ui.View<Msg>, p: Pal, key: str, label: str, on: bool, move msg: Msg) {
-    let st_on = v.style(ui.Style { pad: ui.Insets.xy(10.0, 4.0), radius: 12.0, bg: .Some(p.sel), color: .Some(p.chip_on_fg) })
-    let st_off = v.style(ui.Style { pad: ui.Insets.xy(10.0, 4.0), radius: 12.0, bg: .Some(p.panel), color: .Some(p.chip_off_fg), hover_bg: .Some(p.hover) })
-    v.col(key, ui.Box { style: if on { st_on } else { st_off } }) { mut v =>
-        v.on_click(msg)
-        v.text("l", label, if on { st_on } else { st_off })
-    }
-}
-
 priv fn draw_fields(s: App, mut v: ui.View<Msg>) {
     let p = pal(s.dark)
     let muted = p.muted
     let panel = p.panel
-    let st_field = if s.dark { v.style(ui.Style { bg: .Some(p.panel), color: .Some(p.ink), radius: 6.0, pad: ui.Insets.xy(8.0, 4.0) }) } else { ui.StyleId.none() }
-    let st_muted = v.style(ui.Style { color: .Some(muted), pad: ui.Insets.xy(8.0, 2.0) })
-    let st_pad = v.style(ui.Style { pad: ui.Insets.xy(8.0, 4.0), color: .Some(p.ink) })
-    let st_head = v.style(ui.Style { pad: ui.Insets.xy(8.0, 4.0), color: .Some(muted), bg: .Some(panel) })
-    let st_bar = v.style(ui.Style { pad: ui.Insets.xy(8.0, 6.0) })
+    let st_field = kit_input(mut v, p)
+    let st_muted = v.style(ui.Style { color: .Some(muted), pad: ui.Insets.xy(12.0, 2.0), font: kit_ui(11.5) })
+    let st_pad = v.style(ui.Style { pad: ui.Insets.xy(10.0, 4.0), color: .Some(p.ink), font: kit_mono(12.0) })
+    let st_head = v.style(ui.Style { pad: ui.Insets.xy(10.0, 5.0), color: .Some(muted), bg: .Some(panel), font: kit_mono(12.0) })
+    let st_bar = v.style(ui.Style { pad: ui.Insets.xy(12.0, 6.0) })
     let st_sel = v.style(ui.Style { bg: .Some(p.sel) })
-    let st_none = v.style(ui.Style { hover_bg: .Some(p.panel) })
+    let st_none = v.style(ui.Style { hover_bg: .Some(p.sel) })
     if s.ion {
         v.text("prog", "Indexing fields... ${index_pct(s.ijob)}%", st_pad)
         chip(mut v, p, "cancel", "Cancel", false, Msg.CancelJob)
@@ -248,31 +239,85 @@ priv fn draw_fields(s: App, mut v: ui.View<Msg>) {
     let shown = if hits.len() > 500 { 500 } else { hits.len() }
     v.text("finfo", "${hits.len()} of ${ix.fields.len()} fields, ${ix.records} records, indexed in ${ix.ms} ms${if hits.len() > 500 { " (first 500 shown)" } else { "" }}", st_muted)
     v.row("fhdr", ui.Box { h: .Fixed(ROW_H), align: .Center }) { mut v =>
-        v.col("a", ui.Box { w: .Fixed(300.0) }) { mut v => v.text("t", "Path", st_head) }
-        v.col("b", ui.Box { w: .Fixed(110.0) }) { mut v => v.text("t", "Types", st_head) }
-        v.col("c", ui.Box { w: .Fixed(110.0) }) { mut v => v.text("t", "Present", st_head) }
-        v.col("d", ui.Box { w: .Fixed(500.0) }) { mut v => v.text("t", "Samples", st_head) }
+        v.col("a", ui.Box { w: .Fixed(320.0) }) { mut v => v.text("t", "Path", st_head) }
+        v.col("b", ui.Box { w: .Fixed(100.0) }) { mut v => v.text("t", "Types", st_head) }
+        v.col("c", ui.Box { w: .Fixed(180.0) }) { mut v => v.text("t", "Present", st_head) }
+        v.col("d", ui.Box { w: .Fixed(600.0) }) { mut v => v.text("t", "Samples", st_head) }
     }
     v.scroll("frows", ui.Box { h: .Fill }) { mut v =>
         for k in 0..shown {
             let f = ix.fields[hits[k]]
             v.row_ix(k, ui.Box { h: .Fixed(ROW_H), align: .Center, style: if f.path == s.fsel { st_sel } else { st_none } }) { mut v =>
                 v.on_click(Msg.SelField { ix: hits[k] })
-                v.col("a", ui.Box { w: .Fixed(300.0) }) { mut v => v.text("t", f.path, st_pad) }
-                v.col("b", ui.Box { w: .Fixed(110.0) }) { mut v => v.text("t", type_names(f.types), st_pad) }
-                v.col("c", ui.Box { w: .Fixed(110.0) }) { mut v => v.text("t", "${if ix.records > 0 { f.count * 100 / ix.records } else { 0 }}% (${f.count})", st_pad) }
-                v.col("d", ui.Box { w: .Fixed(500.0) }) { mut v => v.text("t", f.samples, st_pad) }
+                v.col("a", ui.Box { w: .Fixed(320.0) }) { mut v => v.text("t", f.path, st_pad) }
+                v.col("b", ui.Box { w: .Fixed(100.0) }) { mut v => v.text("t", type_names(f.types), st_pad) }
+                v.col("c", ui.Box { w: .Fixed(180.0) }) { mut v => v.text("t", "${if ix.records > 0 { f.count * 100 / ix.records } else { 0 }}% (${f.count})", st_pad) }
+                v.col("d", ui.Box { w: .Fixed(600.0) }) { mut v => v.text("t", f.samples, st_pad) }
             }
         }
     }
 }
 
 // The header row; each cell ends in a thin grip that can be dragged to resize the column.
-priv fn draw_head(mut v: ui.View<Msg>, names: Vec<str>, widths: Vec<f32>, is_res: bool, st_head: ui.StyleId, st_grip: ui.StyleId) {
+
+// Guess a column kind from sample cells: 1 integer, 2 decimal, 3 boolean, 0 text.
+priv fn col_guess(cells: Vec<str>) -> u8 {
+    let kind: u8 = 9u8
+    for i in 0..cells.len() {
+        let c = cells[i].clone()
+        let n = c.len()
+        if n == 0 { continue }
+        let k: u8 = 0u8
+        if c == "true" || c == "false" { k = 3u8 }
+        else {
+            let digits: u64 = 0
+            let dots: u64 = 0
+            let ok = true
+            for j in 0..n {
+                let b = c.byte(j)
+                if b >= 48u8 && b <= 57u8 { digits = digits + 1 }
+                else if b == 46u8 { dots = dots + 1 }
+                else if b == 45u8 && j == 0 { }
+                else { ok = false }
+            }
+            if ok && digits > 0 && dots == 0 { k = 1u8 }
+            else if ok && digits > 0 && dots == 1 { k = 2u8 }
+        }
+        if kind == 9u8 { kind = k } else if kind != k { if (kind == 1u8 && k == 2u8) || (kind == 2u8 && k == 1u8) { kind = 2u8 } else { return 0u8 } }
+    }
+    if kind == 9u8 { 0u8 } else { kind }
+}
+
+priv fn kind_tag_text(k: u8) -> str { if k == 1u8 { "int" } else if k == 2u8 { "dec" } else if k == 3u8 { "bool" } else { "text" } }
+
+priv fn table_kinds(t: Table) -> Vec<u8> {
+    let out: Vec<u8> = Vec.new()
+    let rows = t.rows()
+    let lim = if rows < 40 { rows } else { 40 }
+    for c in 0..t.names.len() {
+        let cells: Vec<str> = Vec.new()
+        for r in 0..lim { cells.push(t.cell(r, c)) }
+        out.push(if t.delim == 0u8 { 0u8 } else { col_guess(cells) })
+    }
+    out
+}
+
+priv fn res_kinds(q: Res) -> Vec<u8> {
+    let out: Vec<u8> = Vec.new()
+    let lim = if q.nrows < 40 { q.nrows } else { 40 }
+    for c in 0..q.names.len() {
+        let cells: Vec<str> = Vec.new()
+        for r in 0..lim { cells.push(q.cell(r, c)) }
+        out.push(col_guess(cells))
+    }
+    out
+}
+
+priv fn draw_head(mut v: ui.View<Msg>, names: Vec<str>, widths: Vec<f32>, is_res: bool, kinds: Vec<u8>, st_head: ui.StyleId, st_head_r: ui.StyleId, st_grip: ui.StyleId) {
     v.row("hdr", ui.Box { h: .Fixed(ROW_H), align: .Center }) { mut v =>
         for c in 0..names.len() {
             v.row_ix(c, ui.Box { w: .Fixed(widths[c]), h: .Fill, align: .Center }) { mut v =>
-                v.col("tc", ui.Box { w: .Fill }) { mut v => v.text("t", names[c].clone(), st_head) }
+                v.row("tc", ui.Box { w: .Fill, justify: if kinds[c] == 1u8 || kinds[c] == 2u8 { ui.Justify.End } else { ui.Justify.Start } }) { mut v => v.text("t", names[c].clone(), st_head) }
                 v.col("grip", ui.Box { w: .Fixed(6.0), h: .Fill, style: st_grip }) { mut v =>
                     v.on_drag({ ev =>
                         let k: u8 = match ev.kind { .Start => 0, .Move => 1, _ => 2 }
@@ -371,34 +416,42 @@ pub fn reset_widths_all(mut s: App) needs { std.sys.Fs } {
 // The Settings page: theme, settings file, saved column widths, version.
 priv fn draw_settings(s: App, mut v: ui.View<Msg>) {
     let p = pal(s.dark)
-    let st_root = v.style(ui.Style { bg: .Some(p.bg), color: .Some(p.ink), pad: ui.Insets.all(40.0) })
-    let st_title = v.style(ui.Style { color: .Some(p.accent), pad: ui.Insets.xy(8.0, 6.0) })
-    let st_pad = v.style(ui.Style { pad: ui.Insets.xy(8.0, 4.0), color: .Some(p.ink) })
-    let st_muted = v.style(ui.Style { color: .Some(p.muted), pad: ui.Insets.xy(8.0, 2.0) })
-    v.col("set_root", ui.Box { h: .Fill, gap: 8.0, style: st_root }) { mut v =>
+    let st_root = v.style(ui.Style { bg: .Some(p.bg), color: .Some(p.ink), pad: ui.Insets.all(32.0), font: kit_ui(12.5) })
+    let st_title = v.style(ui.Style { color: .Some(p.ink), font: kit_ui_bold(18.0), pad: ui.Insets.xy(0.0, 4.0) })
+    let st_pad = v.style(ui.Style { pad: ui.Insets.xy(0.0, 2.0), color: .Some(p.ink) })
+    let st_muted = v.style(ui.Style { color: .Some(p.muted), font: kit_mono(11.5) })
+    let st_card = v.style(ui.Style { bg: .Some(p.panel), radius: 10.0, pad: ui.Insets.all(16.0), border_w: 1.0, border: .Some(p.line) })
+    v.col("set_root", ui.Box { h: .Fill, gap: 14.0, style: st_root }) { mut v =>
         v.key(ui.KeyIn.Escape, ui.Mods {}, Msg.HideSettings)
         v.text("title", "Settings", st_title)
-        v.text("th", "Theme: ${if s.dark { "dark" } else { "light" }}", st_pad)
-        chip(mut v, p, "theme", if s.dark { "Switch to light theme" } else { "Switch to dark theme" }, false, Msg.ToggleTheme)
-        v.text("fo", "Follow the system theme: ${if s.cfg.follow { "on" } else { "off" }}", st_pad)
-        chip(mut v, p, "follow", if s.cfg.follow { "Stop following the system theme" } else { "Follow the system theme" }, false, Msg.ToggleFollow)
-        v.text("fl", "Settings file", st_pad)
-        v.text("fp", if s.cfg_path.len() > 0 { s.cfg_path.clone() } else { "(none: nothing is saved)" }, st_muted)
-        v.text("wl", "${s.cfg.files.len()} file(s) with saved column widths", st_pad)
-        chip(mut v, p, "reset", "Reset saved column widths", false, Msg.ResetWidths)
-        v.text("ver", "Vein ${APP_VERSION}", st_pad)
-        chip(mut v, p, "back", "Back (Esc)", false, Msg.HideSettings)
+        v.col("c_theme", ui.Box { w: .Fixed(560.0), gap: 8.0, style: st_card }) { mut v =>
+            kit_heading(mut v, p, "h", "APPEARANCE")
+            v.text("th", "Theme: ${if s.dark { "dark" } else { "light" }}", st_pad)
+            v.row("b", ui.Box { gap: 8.0 }) { mut v =>
+                chip(mut v, p, "theme", if s.dark { "Switch to light" } else { "Switch to dark" }, false, Msg.ToggleTheme)
+                chip(mut v, p, "follow", if s.cfg.follow { "Following the system: on" } else { "Following the system: off" }, s.cfg.follow, Msg.ToggleFollow)
+            }
+        }
+        v.col("c_files", ui.Box { w: .Fixed(560.0), gap: 8.0, style: st_card }) { mut v =>
+            kit_heading(mut v, p, "h", "STORAGE")
+            v.text("fl", "Settings file", st_pad)
+            v.text("fp", if s.cfg_path.len() > 0 { s.cfg_path.clone() } else { "(none: nothing is saved)" }, st_muted)
+            v.text("wl", "${s.cfg.files.len()} file(s) with saved column widths", st_pad)
+            v.row("b", ui.Box { gap: 8.0 }) { mut v => chip(mut v, p, "reset", "Reset saved column widths", false, Msg.ResetWidths) }
+        }
+        v.text("ver", "Vein ${APP_VERSION}", st_muted)
+        v.row("b", ui.Box { gap: 8.0 }) { mut v => kit_primary(mut v, p, "back", "Back  (Esc)", Msg.HideSettings) }
     }
 }
 
 priv fn draw_menu(s: App, mut v: ui.View<Msg>) {
     let p = pal(s.dark)
-    let st_root = v.style(ui.Style { bg: .Some(p.bg), color: .Some(p.ink), pad: ui.Insets.all(40.0) })
+    let st_root = v.style(ui.Style { bg: .Some(p.bg), color: .Some(p.ink), pad: ui.Insets.all(40.0), font: kit_ui(12.5) })
     let st_box = v.style(ui.Style { bg: .Some(p.panel), radius: 10.0, pad: ui.Insets.all(12.0), border_w: 1.0, border: .Some(p.line) })
-    let st_field = v.style(ui.Style { bg: .Some(p.bg), color: .Some(p.ink), radius: 6.0, pad: ui.Insets.xy(8.0, 4.0) })
+    let st_field = kit_input(mut v, p)
     let st_muted = v.style(ui.Style { color: .Some(p.muted), pad: ui.Insets.xy(8.0, 4.0) })
-    let st_item = v.style(ui.Style { pad: ui.Insets.xy(8.0, 6.0), radius: 6.0, color: .Some(p.ink), hover_bg: .Some(p.hover) })
-    let st_item_on = v.style(ui.Style { pad: ui.Insets.xy(8.0, 6.0), radius: 6.0, color: .Some(p.chip_on_fg), bg: .Some(p.sel) })
+    let st_item = v.style(ui.Style { pad: ui.Insets.xy(8.0, 6.0), radius: 6.0, color: .Some(p.ink), hover_bg: .Some(p.sel) })
+    let st_item_on = v.style(ui.Style { pad: ui.Insets.xy(8.0, 6.0), radius: 6.0, color: .Some(p.chip_on_fg), bg: .Some(p.sel), font: kit_ui_bold(12.5) })
     let items = menu_items(s)
     let hits = pal_filter(items.clone(), s.menu_q)
     v.col("menu_root", ui.Box { h: .Fill, align: .Center, style: st_root }) { mut v =>
@@ -406,12 +459,12 @@ priv fn draw_menu(s: App, mut v: ui.View<Msg>) {
         v.key(ui.KeyIn.Enter, ui.Mods {}, Msg.MenuRun)
         v.key(ui.KeyIn.Down, ui.Mods {}, Msg.MenuMove { d: 1 })
         v.key(ui.KeyIn.Up, ui.Mods {}, Msg.MenuMove { d: -1 })
-        v.col("menu", ui.Box { w: .Fixed(560.0), gap: 6.0, style: st_box }) { mut v =>
+        v.col("menu", ui.Box { w: .Fixed(560.0), h: .Hug, gap: 2.0, style: st_box }) { mut v =>
             v.field("mq", "Type a command or file name", s.menu_q, ui.FieldSpec { w: .Fill, h: .Fixed(34.0), style: st_field }, |move text| Msg.SetMq { text })
             if hits.len() == 0 { v.text("none", "Nothing matches.", st_muted) }
             let shown = if hits.len() > 12 { 12 } else { hits.len() }
             for k in 0..shown {
-                v.col_ix(k, ui.Box { style: if k == s.menu_sel { st_item_on } else { st_item } }) { mut v =>
+                v.col_ix(k, ui.Box { h: .Fixed(30.0), justify: .Center, style: if k == s.menu_sel { st_item_on } else { st_item } }) { mut v =>
                     v.on_click(Msg.MenuPick { ix: k })
                     v.text("l", items[hits[k]].label.clone(), if k == s.menu_sel { st_item_on } else { st_item })
                 }
@@ -425,23 +478,31 @@ priv fn draw(s: App, mut v: ui.View<Msg>) {
     if s.menu_on { draw_menu(s, mut v); return }
     if s.settings_on { draw_settings(s, mut v); return }
     let p = pal(s.dark)
-    let st_field = if s.dark { v.style(ui.Style { bg: .Some(p.panel), color: .Some(p.ink), radius: 6.0, pad: ui.Insets.xy(8.0, 4.0) }) } else { ui.StyleId.none() }
-    let ink = p.ink
-    let muted = p.muted
-    let line = p.line
-    let panel = p.panel
-    let accent = p.accent
-    let st_root = v.style(ui.Style { bg: .Some(p.bg), color: .Some(ink) })
-    let st_side = v.style(ui.Style { bg: .Some(panel), color: .Some(ink), pad: ui.Insets.all(12.0), border_w: 1.0, border: .Some(line) })
-    let st_title = v.style(ui.Style { color: .Some(accent) })
-    let st_muted = v.style(ui.Style { color: .Some(muted) })
-    let st_pad = v.style(ui.Style { pad: ui.Insets.xy(8.0, 4.0), color: .Some(ink) })
-    let st_head = v.style(ui.Style { pad: ui.Insets.xy(8.0, 4.0), color: .Some(muted), bg: .Some(panel) })
-    let st_grip = v.style(ui.Style { bg: .Some(p.line), hover_bg: .Some(p.accent) })
-    let st_item = v.style(ui.Style { pad: ui.Insets.xy(8.0, 6.0), radius: 6.0, hover_bg: .Some(p.hover) })
+    let st_root = v.style(ui.Style { bg: .Some(p.bg), color: .Some(p.ink), font: kit_ui(12.5) })
+    let st_tools = v.style(ui.Style { bg: .Some(p.bg), pad: ui.Insets.xy(12.0, 6.0) })
+    let st_brand = v.style(ui.Style { color: .Some(p.accent), font: kit_ui_bold(15.0), pad: ui.Insets.xy(4.0, 0.0) })
+    let st_side = v.style(ui.Style { bg: .Some(p.panel), pad: ui.Insets.all(12.0) })
+    let st_muted = v.style(ui.Style { color: .Some(p.muted), font: kit_ui(11.5), pad: ui.Insets.xy(8.0, 1.0) })
+    let st_name = v.style(ui.Style { color: .Some(p.ink), font: kit_mono(12.0) })
+    let st_pad = v.style(ui.Style { pad: ui.Insets.xy(10.0, 5.0), color: .Some(p.ink), font: kit_ui(12.5) })
+    let st_cell = v.style(ui.Style { pad: ui.Insets.xy(10.0, 4.0), color: .Some(p.ink), font: kit_mono(12.0) })
+    let st_head = v.style(ui.Style { pad: ui.Insets.xy(10.0, 5.0), color: .Some(p.muted), bg: .Some(p.panel), font: ui.Font.sized(12.0, ui.FACE_MONO) })
+    let st_head_r = v.style(ui.Style { pad: ui.Insets.xy(10.0, 5.0), color: .Some(p.muted), bg: .Some(p.panel), font: ui.Font.sized(12.0, ui.FACE_MONO), text_align: .Some(ui.TextAlign.Right) })
+    let st_cell_r = v.style(ui.Style { pad: ui.Insets.xy(10.0, 4.0), color: .Some(p.ink), font: kit_mono(12.0), text_align: .Some(ui.TextAlign.Right) })
+    let st_grip = v.style(ui.Style { hover_bg: .Some(p.accent) })
+    let st_item = v.style(ui.Style { pad: ui.Insets.xy(8.0, 6.0), radius: 6.0, hover_bg: .Some(p.sel) })
     let st_item_on = v.style(ui.Style { pad: ui.Insets.xy(8.0, 6.0), radius: 6.0, bg: .Some(p.sel) })
+    let st_colrow = v.style(ui.Style { pad: ui.Insets.xy(8.0, 4.0), radius: 6.0, hover_bg: .Some(p.sel) })
+    let st_banner = v.style(ui.Style { bg: .Some(p.sel), color: .Some(p.ink), font: kit_ui(11.5), pad: ui.Insets.xy(16.0, 5.0) })
+    let st_gap = v.style(ui.Style { pad: ui.Insets.all(12.0) })
+    let st_bar = v.style(ui.Style { pad: ui.Insets.xy(0.0, 0.0) })
+    let st_row = v.style(ui.Style { hover_bg: .Some(p.sel) })
+    let st_zebra = v.style(ui.Style { bg: .Some(p.code), hover_bg: .Some(p.sel) })
+    let st_in = kit_input(mut v, p)
+    let st_card = kit_card(mut v, p)
+    let json = s.has_table && is_json(s.entries[s.sel].kind)
 
-    v.row("root", ui.Box { h: .Fill, gap: 0.0, style: st_root }) { mut v =>
+    v.col("root", ui.Box { h: .Fill, style: st_root }) { mut v =>
         v.key(ui.KeyIn.Escape, ui.Mods {}, Msg.Quit)
         v.key(ui.KeyIn.Char { ch: 107u32 }, ui.Mods { cmd: true }, Msg.OpenMenu)
         v.key(ui.KeyIn.PageDown, ui.Mods {}, Msg.Page { dir: 1 })
@@ -452,112 +513,158 @@ priv fn draw(s: App, mut v: ui.View<Msg>) {
         v.key(ui.KeyIn.End, ui.Mods {}, Msg.End)
         v.key(ui.KeyIn.Up, ui.Mods { cmd: true }, Msg.Home)
         v.key(ui.KeyIn.Down, ui.Mods { cmd: true }, Msg.End)
-        v.col("side", ui.Box { w: .Fixed(280.0), h: .Fill, gap: 6.0, style: st_side }) { mut v =>
-            v.text("brand", "Vein", st_title)
-            v.text("root", s.root, st_muted)
-            v.text("count", "${s.entries.len()} files", st_muted)
-            v.scroll("files", ui.Box { h: .Fill, gap: 2.0 }) { mut v =>
-                for i in 0..s.entries.len() {
-                    let e = s.entries[i]
-                    v.col_ix(i, ui.Box { style: if i == s.sel { st_item_on } else { st_item } }) { mut v =>
-                        v.on_click(Msg.Open { ix: i })
-                        v.text("n", e.name, st_pad)
-                        v.text("m", "${kind_label(e.kind)} · ${size_label(e.size)}", st_muted)
-                    }
-                }
-            }
-            chip(mut v, p, "cmds", "Commands (Cmd+K)", false, Msg.OpenMenu)
-            chip(mut v, p, "settings", "Settings", false, Msg.ShowSettings)
-            chip(mut v, p, "theme", if s.dark { "Light theme" } else { "Dark theme" }, false, Msg.ToggleTheme)
+        // toolbar: brand and views on the left, commands on the right
+        v.row("tools", ui.Box { h: .Fixed(44.0), gap: 4.0, align: .Center, style: st_tools }) { mut v =>
+            v.col("lights", ui.Box { w: .Fixed(76.0) }) { mut v => }
+            v.col("brandw", ui.Box { w: .Hug }) { mut v => v.text("brand", "Vein", st_brand) }
+            kit_tab(mut v, p, "t_rows", "Table", s.view == 0, Msg.ShowRows)
+            if json { kit_tab(mut v, p, "t_fields", "Fields", s.view == 1, Msg.ShowFields) }
+            v.col("sp", ui.Box { w: .Fill }) { mut v => }
+            if s.has_table { v.col("fname", ui.Box { w: .Hug }) { mut v => v.text("t", s.entries[s.sel].name, st_muted) } }
+            kit_tab(mut v, p, "t_cmds", "Search commands  Cmd+K", false, Msg.OpenMenu)
+            kit_tab(mut v, p, "t_set", "Settings", false, Msg.ShowSettings)
+            kit_tab(mut v, p, "t_theme", if s.dark { "Light" } else { "Dark" }, false, Msg.ToggleTheme)
         }
-        v.col("main", ui.Box { h: .Fill, gap: 0.0 }) { mut v =>
-            if s.has_table && is_json(s.entries[s.sel].kind) {
-                let st_tab = v.style(ui.Style { pad: ui.Insets.xy(8.0, 6.0) })
-                v.row("tabs", ui.Box { h: .Fixed(40.0), gap: 6.0, align: .Center, style: st_tab }) { mut v =>
-                    chip(mut v, p, "rows", "Rows", s.view == 0, Msg.ShowRows)
-                    chip(mut v, p, "fields", "Fields", s.view == 1, Msg.ShowFields)
-                }
-            }
-            if s.ton {
-                v.text("tl", "Loading ${s.entries[s.sel].name}... ${table_pct(s.tjob)}%", st_pad)
-                chip(mut v, p, "tcancel", "Cancel", false, Msg.CancelJob)
-            } else if !s.has_table {
-                v.text("empty", "No eligible files here. Vein opens CSV, TSV, JSON, JSONL and Markdown.", st_pad)
-            } else if s.view == 1 {
-                draw_fields(s, mut v)
-            } else if s.table.error.len() > 0 {
-                v.text("err", s.table.error, st_pad)
-            } else {
-                let t = s.table
-                let st_bar = v.style(ui.Style { pad: ui.Insets.xy(8.0, 6.0) })
-                let st_btn = v.style(ui.Style { pad: ui.Insets.xy(12.0, 6.0), radius: 6.0, bg: .Some(accent), color: .Some(p.on_accent) })
-                v.row("sqlbar", ui.Box { h: .Fixed(46.0), gap: 8.0, align: .Center, style: st_bar }) { mut v =>
-                    v.field("sql", "SELECT * FROM data LIMIT 100", s.sql, ui.FieldSpec { w: .Fill, h: .Fixed(32.0), style: st_field }, |move text| Msg.SetSql { text })
-                    v.on_key(ui.KeyIn.Enter, ui.Mods {}, Msg.Run)
-                    v.col("run", ui.Box { style: st_btn }) { mut v =>
-                        v.on_click(Msg.Run)
-                        v.text("l", "Run", st_btn)
-                    }
-                    if s.lon {
-                        v.text("lp", "Loading ${load_pct(s.ljob)}%", st_muted)
-                        chip(mut v, p, "lcancel", "Cancel", false, Msg.CancelJob)
-                    }
-                    if s.qon {
-                        v.text("qp", "Running query...", st_muted)
-                        chip(mut v, p, "qcancel", "Cancel", false, Msg.CancelJob)
-                    }
-                    if s.show_res {
-                        v.col("back", ui.Box { style: st_item }) { mut v =>
-                            v.on_click(Msg.Browse)
-                            v.text("l", "Back to table", st_pad)
+        kit_rule(mut v, p, "r1")
+        v.col("banner", ui.Box { h: .Fixed(26.0), justify: .Center, style: st_banner }) { mut v => v.text("t", "100% local. Your files are read on this machine. Nothing is uploaded, nothing is tracked.", st_banner) }
+        kit_rule(mut v, p, "r1b")
+        v.row("body", ui.Box { h: .Fill }) { mut v =>
+            v.col("side", ui.Box { w: .Fixed(250.0), h: .Fill, gap: 2.0, style: st_side }) { mut v =>
+                if s.has_table && s.ton == false {
+                    let names = if s.show_res { s.res.names.clone() } else { s.table.names.clone() }
+                    let kinds = if s.show_res { res_kinds(s.res) } else { table_kinds(s.table) }
+                    kit_heading(mut v, p, "dh", "DATA  ${names.len()} COLUMNS")
+                    v.scroll("cols", ui.Box { h: .Fill, gap: 1.0 }) { mut v =>
+                        let nc = if names.len() > 80 { 80 } else { names.len() }
+                        for c in 0..nc {
+                            v.row_ix(c, ui.Box { align: .Center, style: st_colrow }) { mut v =>
+                                v.col("n", ui.Box { w: .Fill }) { mut v => v.text("t", names[c].clone(), st_name) }
+                                kit_tag(mut v, p, "k", kind_tag_text(kinds[c]))
+                            }
                         }
                     }
                 }
-            if s.show_res && s.res.error.len() > 0 {
-                v.text("sqlerr", s.res.error, st_pad)
-            } else if s.show_res {
-                let q = s.res
-                v.text("info", "${q.nrows} rows${if q.capped { " (first 100000 shown)" } else { "" }}, ${q.names.len()} columns, ${q.ms} ms", st_muted)
-                draw_head(mut v, q.names.clone(), q.widths.clone(), true, st_head, st_grip)
-                v.col("body", ui.Box { h: .Fill }) { mut v =>
-                    v.on_input({ move ev => match ev.kind {
-                        .Wheel { dy, .. } => ui.Reply.Send(Msg.Wheel { dy }),
-                        _ => ui.Reply.Pass,
-                    } })
-                    let at = q.list.shown()
-                    v.list("rrows", ui.Box { h: .Fill }, at) { mut v =>
-                        for r in at.first..at.end {
-                            v.row_ix(r, ui.Box { h: .Fixed(ROW_H), align: .Center }) { mut v =>
-                                for c in 0..q.names.len() {
-                                    v.col_ix(c, ui.Box { w: .Fixed(q.widths[c]) }) { mut v => v.text("t", q.cell(r, c), st_pad) }
+                kit_rule(mut v, p, "sr")
+                kit_heading(mut v, p, "fh", "FILES  ${s.entries.len()}")
+                v.text("root", s.root, st_muted)
+                v.scroll("files", ui.Box { h: .Fixed(230.0), gap: 2.0 }) { mut v =>
+                    for i in 0..s.entries.len() {
+                        let e = s.entries[i]
+                        v.col_ix(i, ui.Box { style: if i == s.sel { st_item_on } else { st_item } }) { mut v =>
+                            v.on_click(Msg.Open { ix: i })
+                            v.text("n", e.name, st_name)
+                            v.text("m", "${kind_label(e.kind)} · ${size_label(e.size)}", st_muted)
+                        }
+                    }
+                }
+            }
+            v.col("main", ui.Box { h: .Fill }) { mut v =>
+                if s.ton {
+                    v.col("tl", ui.Box { gap: 8.0, style: st_gap }) { mut v =>
+                        v.text("t", "Loading ${s.entries[s.sel].name}... ${table_pct(s.tjob)}%", st_pad)
+                        chip(mut v, p, "tcancel", "Cancel", false, Msg.CancelJob)
+                    }
+                } else if !s.has_table {
+                    v.text("empty", "No eligible files here. Vein opens CSV, TSV, JSON, JSONL and Markdown.", st_pad)
+                } else if s.view == 1 {
+                    draw_fields(s, mut v)
+                } else if s.table.error.len() > 0 {
+                    v.text("err", s.table.error, st_pad)
+                } else {
+                    let t = s.table
+                    v.row("sqlbar", ui.Box { h: .Fixed(58.0), gap: 8.0, align: .Center, style: st_gap }) { mut v =>
+                        v.field("sql", "SELECT * FROM data LIMIT 100", s.sql, ui.FieldSpec { w: .Fill, h: .Fixed(34.0), style: st_in }, |move text| Msg.SetSql { text })
+                        v.on_key(ui.KeyIn.Enter, ui.Mods {}, Msg.Run)
+                        kit_primary(mut v, p, "run", "Run", Msg.Run)
+                        v.col("tm", ui.Box { w: .Hug }) { mut v => v.text("t", if s.show_res { "result in ${s.res.ms} ms" } else { "Opened in ${t.load_ms} ms" }, st_muted) }
+                        if s.lon {
+                            v.text("lp", "Loading ${load_pct(s.ljob)}%", st_muted)
+                            chip(mut v, p, "lcancel", "Cancel", false, Msg.CancelJob)
+                        }
+                        if s.qon {
+                            v.text("qp", "Running query...", st_muted)
+                            chip(mut v, p, "qcancel", "Cancel", false, Msg.CancelJob)
+                        }
+                        if s.show_res { chip(mut v, p, "back", "Back to table", false, Msg.Browse) }
+                    }
+                    if s.show_res && s.res.error.len() > 0 {
+                        v.text("sqlerr", s.res.error, st_pad)
+                    } else {
+                        v.col("gw", ui.Box { h: .Fill, style: st_gap }) { mut v =>
+                            v.col("grid", ui.Box { h: .Fill, style: st_card }) { mut v =>
+                                if s.show_res {
+                                    let q = s.res
+                                    let kq = res_kinds(q)
+                                    draw_head(mut v, q.names.clone(), q.widths.clone(), true, kq, st_head, st_head_r, st_grip)
+                                    v.col("body", ui.Box { h: .Fill }) { mut v =>
+                                        v.on_input({ move ev => match ev.kind {
+                                            .Wheel { dy, .. } => ui.Reply.Send(Msg.Wheel { dy }),
+                                            _ => ui.Reply.Pass,
+                                        } })
+                                        let at = q.list.shown()
+                                        v.list("rrows", ui.Box { h: .Fill }, at) { mut v =>
+                                            for r in at.first..at.end {
+                                                v.row_ix(r, ui.Box { h: .Fixed(ROW_H), align: .Center, style: if r % 2 == 1 { st_zebra } else { st_row } }) { mut v =>
+                                                    for c in 0..q.names.len() {
+                                                        v.row_ix(c, ui.Box { w: .Fixed(q.widths[c]), justify: if kq[c] == 1u8 || kq[c] == 2u8 { ui.Justify.End } else { ui.Justify.Start } }) { mut v => v.text("t", q.cell(r, c), st_cell) }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    let kt = table_kinds(t)
+                                    draw_head(mut v, t.names.clone(), t.widths.clone(), false, kt, st_head, st_head_r, st_grip)
+                                    v.col("body", ui.Box { h: .Fill }) { mut v =>
+                                        v.on_input({ move ev => match ev.kind {
+                                            .Wheel { dy, .. } => ui.Reply.Send(Msg.Wheel { dy }),
+                                            _ => ui.Reply.Pass,
+                                        } })
+                                        let at = t.list.shown()
+                                        v.list("rows", ui.Box { h: .Fill }, at) { mut v =>
+                                            for r in at.first..at.end {
+                                                v.row_ix(r, ui.Box { h: .Fixed(ROW_H), align: .Center, style: if r % 2 == 1 { st_zebra } else { st_row } }) { mut v =>
+                                                    for c in 0..t.names.len() {
+                                                        v.row_ix(c, ui.Box { w: .Fixed(t.widths[c]), justify: if kt[c] == 1u8 || kt[c] == 2u8 { ui.Justify.End } else { ui.Justify.Start } }) { mut v => v.text("t", t.cell(r, c), st_cell) }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
                     }
                 }
-            } else {
-                v.text("info", "${s.entries[s.sel].name}: ${t.rows()} rows, ${t.names.len()} columns, loaded in ${t.load_ms} ms${if t.note.len() > 0 { ". " } else { "" }}${t.note}", st_muted)
-                draw_head(mut v, t.names.clone(), t.widths.clone(), false, st_head, st_grip)
-                v.col("body", ui.Box { h: .Fill }) { mut v =>
-                    v.on_input({ move ev => match ev.kind {
-                        .Wheel { dy, .. } => ui.Reply.Send(Msg.Wheel { dy }),
-                        _ => ui.Reply.Pass,
-                    } })
-                    let at = t.list.shown()
-                    v.list("rows", ui.Box { h: .Fill }, at) { mut v =>
-                        for r in at.first..at.end {
-                            v.row_ix(r, ui.Box { h: .Fixed(ROW_H), align: .Center }) { mut v =>
-                                for c in 0..t.names.len() {
-                                    v.col_ix(c, ui.Box { w: .Fixed(t.widths[c]) }) { mut v => v.text("t", t.cell(r, c), st_pad) }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
             }
         }
+        kit_rule(mut v, p, "r2")
+        kit_status(mut v, p, status_facts(s))
     }
+}
+
+// The short facts shown in the bottom bar for whatever is on screen.
+priv fn status_facts(s: App) -> Vec<str> {
+    let f: Vec<str> = Vec.new()
+    if s.ton { f.push("Loading ${table_pct(s.tjob)}%"); return f }
+    if !s.has_table { f.push("No file open"); return f }
+    if s.view == 1 {
+        f.push("${s.fix.fields.len()} fields, ${s.fix.records} records")
+        return f
+    }
+    if s.show_res {
+        let q = s.res
+        f.push("${q.nrows} rows${if q.capped { " (first 100000 shown)" } else { "" }}")
+        f.push("${q.names.len()} columns")
+        f.push("result in ${q.ms} ms")
+        return f
+    }
+    let t = s.table
+    f.push("${t.rows()} rows")
+    f.push("${t.names.len()} columns")
+    f.push("loaded in ${t.load_ms} ms")
+    if t.note.len() > 0 { f.push(t.note.clone()) }
+    f
 }
 
 pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Clock, std.sys.Process } {

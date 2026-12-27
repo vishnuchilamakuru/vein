@@ -183,7 +183,7 @@ priv fn csv_sniff(d: [u8], hs: u64, he: u64) -> u8 {
 pub const FIT_ROWS: u64 = 1000
 
 pub fn fit_clamp(chars: u64) -> f32 {
-    let w = chars.to_f32() * 7.5 + 20.0
+    let w = chars.to_f32() * 7.5 + 34.0
     if w < 40.0 { 40.0 } else if w > 1200.0 { 1200.0 } else { w }
 }
 
@@ -218,8 +218,8 @@ pub fn Table.reset_widths(mut t: Table) {
             let l = t.cell(r, c).len()
             if l > mx { mx = l }
         }
-        let w = mx.to_f32() * 7.5 + 20.0
-        t.widths.push(if w < 70.0 { 70.0 } else if w > 380.0 { 380.0 } else { w })
+        let w = mx.to_f32() * 7.5 + 34.0
+        t.widths.push(if w < 80.0 { 80.0 } else if w > 380.0 { 380.0 } else { w })
     }
     if t.delim == 0u8 && ncols > 0 { t.widths[0] = 2000.0 }
 }

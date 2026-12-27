@@ -1,0 +1,75 @@
+namespace vein
+
+// Small reusable pieces of the interface. Every screen builds from these and from `Pal`, so a
+// look change happens here once. Names start with `kit_` (private names are namespace-wide).
+
+// Fonts: proportional for chrome, monospace for data and code.
+priv fn kit_ui(sz: f32) -> ui.Font { ui.Font.sized(sz, ui.FACE_REGULAR) }
+priv fn kit_ui_bold(sz: f32) -> ui.Font { ui.Font.sized(sz, ui.FACE_SEMIBOLD) }
+priv fn kit_mono(sz: f32) -> ui.Font { ui.Font.sized(sz, ui.FACE_MONO) }
+
+// A bordered, rounded panel (the grid frame, cards, the palette box).
+priv fn kit_card(mut v: ui.View<Msg>, p: Pal) -> ui.StyleId {
+    v.style(ui.Style { bg: .Some(p.bg), radius: 8.0, border_w: 1.0, border: .Some(p.line), clip_children: true })
+}
+
+// A text input in the code look: tinted, mono, rounded, hairline border.
+priv fn kit_input(mut v: ui.View<Msg>, p: Pal) -> ui.StyleId {
+    v.style(ui.Style { bg: .Some(p.code), color: .Some(p.ink), radius: 8.0, pad: ui.Insets.xy(10.0, 6.0), border_w: 1.0, border: .Some(p.line), font: kit_mono(12.5) })
+}
+
+// A thin dividing line across the available width.
+priv fn kit_rule(mut v: ui.View<Msg>, p: Pal, key: str) {
+    let st = v.style(ui.Style { bg: .Some(p.line) })
+    v.col(key, ui.Box { h: .Fixed(1.0), style: st }) { mut v => }
+}
+
+// Small uppercase-style heading above a list.
+priv fn kit_heading(mut v: ui.View<Msg>, p: Pal, key: str, text: str) {
+    let st = v.style(ui.Style { color: .Some(p.muted), font: kit_ui_bold(10.5), pad: ui.Insets.xy(8.0, 4.0) })
+    v.text(key, text, st)
+}
+
+// A tiny outlined label, like the type tag next to a column name.
+priv fn kit_tag(mut v: ui.View<Msg>, p: Pal, key: str, label: str) {
+    let st = v.style(ui.Style { color: .Some(p.muted), font: kit_mono(10.0), pad: ui.Insets.xy(5.0, 1.0), radius: 4.0, border_w: 1.0, border: .Some(p.line) })
+    v.col(key, ui.Box { w: .Hug, style: st }) { mut v => v.text("l", label, st) }
+}
+
+// The main action: filled with the accent colour.
+priv fn kit_primary(mut v: ui.View<Msg>, p: Pal, key: str, label: str, move msg: Msg) {
+    let st = v.style(ui.Style { pad: ui.Insets.xy(14.0, 6.0), radius: 6.0, bg: .Some(p.accent), color: .Some(p.on_accent), font: kit_ui_bold(12.5), hover_bg: .Some(p.accent) })
+    v.col(key, ui.Box { w: .Hug, style: st }) { mut v =>
+        v.on_click(msg)
+        v.text("l", label, st)
+    }
+}
+
+// A toolbar entry: plain text that tints when it is the current one.
+priv fn kit_tab(mut v: ui.View<Msg>, p: Pal, key: str, label: str, on: bool, move msg: Msg) {
+    let st_on = v.style(ui.Style { pad: ui.Insets.xy(11.0, 5.0), radius: 6.0, bg: .Some(p.sel), color: .Some(p.accent), font: kit_ui_bold(12.5) })
+    let st_off = v.style(ui.Style { pad: ui.Insets.xy(11.0, 5.0), radius: 6.0, color: .Some(p.muted), font: kit_ui(12.5), hover_bg: .Some(p.sel) })
+    v.col(key, ui.Box { w: .Hug, style: if on { st_on } else { st_off } }) { mut v =>
+        v.on_click(msg)
+        v.text("l", label, if on { st_on } else { st_off })
+    }
+}
+
+// A secondary action or a filter chip (`on` marks the chosen one).
+priv fn chip(mut v: ui.View<Msg>, p: Pal, key: str, label: str, on: bool, move msg: Msg) {
+    let st_on = v.style(ui.Style { pad: ui.Insets.xy(10.0, 4.0), radius: 12.0, bg: .Some(p.sel), color: .Some(p.chip_on_fg), border_w: 1.0, border: .Some(p.chip_on_fg), font: kit_ui_bold(12.0) })
+    let st_off = v.style(ui.Style { pad: ui.Insets.xy(10.0, 4.0), radius: 12.0, bg: .Some(p.bg), color: .Some(p.ink), border_w: 1.0, border: .Some(p.line), font: kit_ui(12.0), hover_bg: .Some(p.sel) })
+    v.col(key, ui.Box { w: .Hug, style: if on { st_on } else { st_off } }) { mut v =>
+        v.on_click(msg)
+        v.text("l", label, if on { st_on } else { st_off })
+    }
+}
+
+// The bar at the bottom: a few short facts, muted, left to right.
+priv fn kit_status(mut v: ui.View<Msg>, p: Pal, facts: Vec<str>) {
+    let st_bar = v.style(ui.Style { bg: .Some(p.panel), pad: ui.Insets.xy(14.0, 6.0) })
+    let st_txt = v.style(ui.Style { color: .Some(p.muted), font: kit_ui(11.5) })
+    v.row("status", ui.Box { h: .Fixed(30.0), gap: 18.0, align: .Center, style: st_bar }) { mut v =>
+        for i in 0..facts.len() { v.col_ix(i, ui.Box { w: .Hug }) { mut v => v.text("t", facts[i].clone(), st_txt) } }
+    }
+}

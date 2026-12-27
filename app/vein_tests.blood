@@ -579,15 +579,15 @@ test "fit column: content width, clamped, table and result, saved" {
     let t = provide { std.sys.Host } { load_table(es[0]) }
     let cp = "/tmp/vein-test-fit/settings.txt"
     let app = App { root, entries: es, sel: 0, table: t, has_table: true, sql: "", db_for: 0, res: Res.empty(), show_res: false, cache: "/tmp/vein-test-cache-fit.db", view: 0, fix: FieldIndex.empty(), fix_for: 0, fq: "", fmask: 0, fpct: 0, fsel: "", fval: "", ijob: index_idle(), ion: false, tjob: table_idle(), ov_delim: 0u8, ov_enc: 0u8, ov_key: "", ton: false, tsched: false, gen: 0, ljob: load_idle(), lon: false, qon: false, qpid: 0, qout: "", dark: false, cfg: Settings.empty(), cfg_path: cp.clone(), menu_on: false, menu_q: "", menu_sel: 0, rs_base: 0.0, settings_on: false, tpoll: false }
-    assert fit_clamp(0) == 40.0
-    assert fit_clamp(4) == 50.0
+    assert fit_clamp(0) == 40.0 + 0.0
+    assert fit_clamp(4) == 64.0
     assert fit_clamp(100000) == 1200.0
-    // column a: widest cell is the 1-char name or "22": 2 chars -> 35 -> clamped to 40
+    // column a: widest cell is the 1-char name or "22": 2 chars -> 49
     apply_fit(mut app, false, 0)
-    assert app.table.widths[0] == 40.0
-    // column b: 100 chars -> 770, above the default clamp of 380
+    assert app.table.widths[0] == 49.0
+    // column b: 100 chars -> 784, above the default clamp of 380
     apply_fit(mut app, false, 1)
-    assert app.table.widths[1] == 770.0
+    assert app.table.widths[1] == 784.0
     // column c: 1200 chars -> clamp at 1200
     apply_fit(mut app, false, 2)
     assert app.table.widths[2] == 1200.0
@@ -598,7 +598,7 @@ test "fit column: content width, clamped, table and result, saved" {
     app.res.nrows = 1
     app.res.widths.push(500.0)
     apply_fit(mut app, true, 0)
-    assert app.res.widths[0] == 95.0
+    assert app.res.widths[0] == 109.0
     // out-of-range column is ignored
     apply_fit(mut app, false, 9)
     // result widths are saved under the file and query, and come back for a fresh result
@@ -606,7 +606,7 @@ test "fit column: content width, clamped, table and result, saved" {
     provide { std.sys.Host } { save_res_widths(mut app) }
     app.res.widths[0] = 777.0
     apply_saved_res_widths(mut app)
-    assert app.res.widths[0] == 95.0
+    assert app.res.widths[0] == 109.0
     // a different query, or a different column count, keeps the fresh widths
     app.res.widths[0] = 321.0
     app.sql = "SELECT n AS m FROM data"
@@ -621,12 +621,12 @@ test "fit column: content width, clamped, table and result, saved" {
     app.table.widths[1] = 100.0
     app.table.widths[2] = 100.0
     apply_fit_all(mut app)
-    assert app.table.widths[0] == 40.0 && app.table.widths[1] == 770.0 && app.table.widths[2] == 1200.0
+    assert app.table.widths[0] == 49.0 && app.table.widths[1] == 784.0 && app.table.widths[2] == 1200.0
     // with a result showing, only the result grid is fitted
     app.res.widths[0] = 500.0
     app.show_res = true
     apply_fit_all(mut app)
-    assert app.res.widths[0] == 95.0 && app.table.widths[1] == 770.0
+    assert app.res.widths[0] == 109.0 && app.table.widths[1] == 784.0
     app.show_res = false
     // the palette lists the command
     let pit = pal_items(app.entries.clone(), false, false, Vec.new())
@@ -637,7 +637,7 @@ test "fit column: content width, clamped, table and result, saved" {
     provide { std.sys.Host } { save_table_widths(mut app) }
     let back = provide { std.sys.Host } { settings_load(cp) }
     let ws = settings_widths(back, app.entries[0].path.clone()) ?? Vec.new()
-    assert ws.len() == 3 && ws[1] == 770.0
+    assert ws.len() == 3 && ws[1] == 784.0
     let w = ui.Scene.open<Msg>(64, 1100.0, 700.0)
     let sh = ui.FakeShell {}
     let _ = w.step_with(app, mut sh, ui.OutlineText {}, draw)

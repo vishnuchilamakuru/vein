@@ -14,22 +14,28 @@ pub struct Pal {
     sel: ui.Color,
     chip_on_fg: ui.Color,
     chip_off_fg: ui.Color,
+    code: ui.Color,
+    ok: ui.Color,
 }
 
 priv fn hex(h: u32) -> ui.Color { ui.Color.from_rgb(h, 1.0) }
 
+// The "paper terminal" look of the mockup (mockups/web/styles.css): warm paper, hairlines,
+// one blue accent. Light is the default.
 pub fn pal(dark: bool) -> Pal {
     if dark {
         Pal {
-            bg: hex(0x18181bu32), ink: hex(0xf4f4f5u32), muted: hex(0xa1a1aau32), line: hex(0x3f3f46u32),
-            panel: hex(0x27272au32), hover: hex(0x3f3f46u32), accent: hex(0xef4444u32), on_accent: hex(0xffffffu32),
-            sel: hex(0x4c1d1du32), chip_on_fg: hex(0xfecacau32), chip_off_fg: hex(0xd4d4d8u32),
+            bg: hex(0x1f1e1cu32), ink: hex(0xe8e4dcu32), muted: hex(0xa09b92u32), line: hex(0x383631u32),
+            panel: hex(0x252420u32), hover: hex(0x2f3040u32), accent: hex(0x8fa3ffu32), on_accent: hex(0x161513u32),
+            sel: hex(0x2a2c3du32), chip_on_fg: hex(0x8fa3ffu32), chip_off_fg: hex(0xa09b92u32),
+            code: hex(0x191816u32), ok: hex(0x78bd98u32),
         }
     } else {
         Pal {
-            bg: hex(0xffffffu32), ink: hex(0x18181bu32), muted: hex(0x71717au32), line: hex(0xe4e4e7u32),
-            panel: hex(0xf4f4f5u32), hover: hex(0xe4e4e7u32), accent: hex(0xdc2626u32), on_accent: hex(0xffffffu32),
-            sel: hex(0xfee2e2u32), chip_on_fg: hex(0x991b1bu32), chip_off_fg: hex(0x52525bu32),
+            bg: hex(0xfdfcf9u32), ink: hex(0x2a2723u32), muted: hex(0x6c6860u32), line: hex(0xe2ddd3u32),
+            panel: hex(0xf1eee7u32), hover: hex(0xeceaf8u32), accent: hex(0x3554f5u32), on_accent: hex(0xffffffu32),
+            sel: hex(0xe8ebfdu32), chip_on_fg: hex(0x3554f5u32), chip_off_fg: hex(0x6c6860u32),
+            code: hex(0xf7f5f0u32), ok: hex(0x1f7a4du32),
         }
     }
 }
