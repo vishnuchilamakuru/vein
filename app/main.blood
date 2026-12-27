@@ -4,7 +4,7 @@ namespace vein
 // selected one in a virtual grid with a column header. Light theme. Usage: vein [file-or-folder]
 
 @derive(Eq, Show)
-pub enum Msg { SelField { ix: u64 }, SetFval { text: str }, FieldSql { mode: u8 }, ShowFields, ShowRows, SetFq { text: str }, ToggleType { bit: u8 }, SetPct { pct: u64 }, Open { ix: u64 }, Wheel { dy: f32 }, Page { dir: i64 }, Home, End, Quit, SetSql { text: str }, Run, Browse, IndexStep { gen: u64 }, LoadStep { gen: u64 }, CancelJob, ToggleTheme, OpenMenu, CloseMenu, SetMq { text: str }, MenuMove { d: i64 }, MenuRun, MenuPick { ix: u64 }, ColDrag { res: bool, c: u64, kind: u8, dx: f32 }, Step { dir: i64 }, FitCol { res: bool, c: u64 }, QueryPoll { gen: u64 }, ShowSettings, HideSettings, ResetWidths }
+pub enum Msg { SelField { ix: u64 }, SetFval { text: str }, FieldSql { mode: u8 }, ShowFields, ShowRows, SetFq { text: str }, ToggleType { bit: u8 }, SetPct { pct: u64 }, Open { ix: u64 }, Wheel { dy: f32 }, Page { dir: i64 }, Home, End, Quit, SetSql { text: str }, Run, Browse, IndexStep { gen: u64 }, LoadStep { gen: u64 }, CancelJob, ToggleTheme, OpenMenu, CloseMenu, SetMq { text: str }, MenuMove { d: i64 }, MenuRun, MenuPick { ix: u64 }, ColDrag { res: bool, c: u64, kind: u8, dx: f32 }, Step { dir: i64 }, FitCol { res: bool, c: u64 }, QueryPoll { gen: u64 }, ShowSettings, HideSettings, ResetWidths, PickField { ix: u64 }, OpenPath { path: str } }
 
 pub struct App {
     root: str,
@@ -115,14 +115,28 @@ priv fn open_entry(mut s: App, ix: u64) needs { std.sys.Fs, std.sys.Process } {
     s.gen = s.gen + 1
     s.table = load_table(s.entries[ix])
     s.has_table = true
+    settings_recent_add(mut s.cfg, s.entries[ix].path.clone())
+    settings_save(s.cfg_path.clone(), s.cfg.clone())
     // saved column widths apply only when the column count still matches
     let .Some(ws) = settings_widths(s.cfg.clone(), s.entries[ix].path.clone()) else { return }
     if ws.len() == s.table.widths.len() { s.table.widths = ws }
 }
 
+// Everything the palette can list right now: recent files, folder files, commands, then
+// (JSON file with a built index, something typed) matching fields.
+priv fn menu_items(s: App) -> Vec<PalItem> {
+    let json = s.has_table && is_json(s.entries[s.sel].kind)
+    let items = pal_items(s.entries.clone(), json, s.dark, s.cfg.recent.clone())
+    if json && s.fix_for == s.sel + 1 {
+        let fl = pal_fields(s.fix.fields.clone(), s.menu_q.clone())
+        for i in 0..fl.len() { items.push(fl[i].clone()) }
+    }
+    items
+}
+
 // Run the k-th visible palette item by sending its Msg, then close the palette.
 priv fn menu_pick(mut s: App, mut cmds: ui.Cmds<Msg>, k: u64) {
-    let items = pal_items(s.entries.clone(), s.has_table && is_json(s.entries[s.sel].kind), s.dark)
+    let items = menu_items(s)
     let hits = pal_filter(items.clone(), s.menu_q)
     s.menu_on = false
     if k < hits.len() { cmds.send(items[hits[k]].msg.clone()) }
@@ -309,7 +323,7 @@ priv fn draw_menu(s: App, mut v: ui.View<Msg>) {
     let st_muted = v.style(ui.Style { color: .Some(p.muted), pad: ui.Insets.xy(8.0, 4.0) })
     let st_item = v.style(ui.Style { pad: ui.Insets.xy(8.0, 6.0), radius: 6.0, color: .Some(p.ink), hover_bg: .Some(p.hover) })
     let st_item_on = v.style(ui.Style { pad: ui.Insets.xy(8.0, 6.0), radius: 6.0, color: .Some(p.chip_on_fg), bg: .Some(p.sel) })
-    let items = pal_items(s.entries.clone(), s.has_table && is_json(s.entries[s.sel].kind), s.dark)
+    let items = menu_items(s)
     let hits = pal_filter(items.clone(), s.menu_q)
     v.col("menu_root", ui.Box { h: .Fill, align: .Center, style: st_root }) { mut v =>
         v.key(ui.KeyIn.Escape, ui.Mods {}, Msg.CloseMenu)
@@ -482,6 +496,16 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Cloc
             match move msg {
                 Msg.Open { ix } => { open_entry(mut s, ix) },
                 Msg.Wheel { dy } => { if s.show_res { let _ = s.res.list.scroll_by(dy) } else if s.has_table { let _ = s.table.list.scroll_by(dy) } },
+                Msg.PickField { ix } => { if ix < s.fix.fields.len() { s.view = 1; s.fsel = s.fix.fields[ix].path.clone() } },
+                Msg.OpenPath { path } => {
+                    let found = s.entries.len()
+                    for i in 0..s.entries.len() { if s.entries[i].path == path { found = i } }
+                    if found == s.entries.len() {
+                        let one = scan(path.clone())
+                        if one.len() == 1 { s.root = path.clone(); s.entries = one; found = 0 }
+                    }
+                    if found < s.entries.len() { open_entry(mut s, found) }
+                },
                 Msg.SetSql { text } => { s.sql = text },
                 Msg.Run => { start_run(mut s, mut cmds) },
                 Msg.Browse => { s.show_res = false },
@@ -541,7 +565,7 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Cloc
                 Msg.CloseMenu => { s.menu_on = false },
                 Msg.SetMq { text } => { s.menu_q = text; s.menu_sel = 0 },
                 Msg.MenuMove { d } => {
-                    let n = pal_filter(pal_items(s.entries.clone(), s.has_table && is_json(s.entries[s.sel].kind), s.dark), s.menu_q).len()
+                    let n = pal_filter(menu_items(s), s.menu_q).len()
                     if n > 0 {
                         let cur = s.menu_sel.to_i64() + d
                         if cur < 0 { cur = 0 }

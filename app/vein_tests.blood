@@ -288,7 +288,7 @@ test "command palette filters items and draws a frame" {
     let root = provide { std.sys.Host } { make_demo() }
     let es = provide { std.sys.Host } { scan(root) }
     let t = provide { std.sys.Host } { load_table(es[0]) }
-    let items = pal_items(es.clone(), false, false)
+    let items = pal_items(es.clone(), false, false, Vec.new())
     assert pal_filter(items.clone(), "").len() == items.len()
     let th = pal_filter(items.clone(), "DARK theme")
     assert th.len() == 1
@@ -444,6 +444,56 @@ test "query child writes a result file that decodes back, with escapes and error
     res_finish(mut odd, 1, 1, 7)
     let back = qj_decode(qj_encode(odd))
     assert back.nrows == 1 && back.names[0] == "a\tb" && back.cell(0, 0) == "x\ny\\z\t!"
+
+test "palette ranking: starts-with, whole word, substring; stable" {
+    let items: Vec<PalItem> = Vec.new()
+    items.push(PalItem { label: "Show table rows", msg: Msg.ShowRows })
+    items.push(PalItem { label: "Open  bigorders.csv", msg: Msg.Open { ix: 0 } })
+    items.push(PalItem { label: "Open  orders.csv", msg: Msg.Open { ix: 1 } })
+    items.push(PalItem { label: "Open  my orders.csv", msg: Msg.Open { ix: 2 } })
+    items.push(PalItem { label: "Quit Vein", msg: Msg.Quit })
+    let h = pal_filter(items.clone(), "orders")
+    assert h.len() == 3
+    assert h[0] == 2
+    assert h[1] == 3
+    assert h[2] == 1
+    let t = pal_filter(items.clone(), "TABLE")
+    assert t.len() == 1 && t[0] == 0
+    // empty query keeps the list order
+    let all = pal_filter(items.clone(), "")
+    assert all.len() == 5 && all[0] == 0 && all[4] == 4
+    // every word must match
+    assert pal_filter(items.clone(), "open zz").len() == 0
+}
+
+test "palette: recent items first, field items, settings recent list" {
+    let es: Vec<Entry> = Vec.new()
+    es.push(Entry { path: "/d/a.csv", name: "a.csv", size: 1, kind: K_CSV })
+    let rec: Vec<str> = Vec.new()
+    rec.push("/x/y/older.jsonl")
+    let items = pal_items(es, true, false, rec)
+    assert items[0].label == "Recent: older.jsonl"
+    assert items[0].msg == Msg.OpenPath { path: "/x/y/older.jsonl" }
+    assert items[1].label == "Open  a.csv"
+    let fs: Vec<Field> = Vec.new()
+    fs.push(Field { path: "id", count: 1, types: 1u8, samples: "" })
+    fs.push(Field { path: "user.email", count: 1, types: 1u8, samples: "" })
+    fs.push(Field { path: "items[].sku", count: 1, types: 1u8, samples: "" })
+    assert pal_fields(fs.clone(), "").len() == 0
+    let fi = pal_fields(fs.clone(), "EMAIL")
+    assert fi.len() == 1
+    assert fi[0].label == "Field: user.email"
+    assert fi[0].msg == Msg.PickField { ix: 1 }
+    // recent list: newest first, no duplicates, at most 8, old files stay readable
+    let cfg = settings_parse("dark=1\nw\t/a\t10,20\n")
+    assert cfg.recent.len() == 0 && cfg.dark
+    for i in 0..10 { settings_recent_add(mut cfg, "/f${i}.csv") }
+    settings_recent_add(mut cfg, "/f5.csv")
+    assert cfg.recent.len() == 8
+    assert cfg.recent[0] == "/f5.csv" && cfg.recent[1] == "/f9.csv"
+    let back = settings_parse(settings_render(cfg.clone()))
+    assert back.recent.len() == 8 && back.recent[0] == "/f5.csv" && back.recent[7] == cfg.recent[7]
+    assert settings_widths(back.clone(), "/a").is_some()
 }
 
 test "fit column: content width, clamped, table and result, saved" {

@@ -8,8 +8,21 @@ pub struct PalItem {
     msg: Msg,
 }
 
-pub fn pal_items(entries: Vec<Entry>, has_json: bool, dark: bool) -> Vec<PalItem> {
+// Last path segment, for "Recent: name".
+pub fn pal_base(path: str) -> str {
+    let k: u64 = 0
+    let hit = false
+    let j: u64 = 0
+    while j < path.len() { if path.byte(j) == 47u8 { k = j + 1; hit = true }; j = j + 1 }
+    if hit { path[k..path.len()].clone() } else { path.clone() }
+}
+
+// Recent files come first, then the files of the folder, then the commands.
+pub fn pal_items(entries: Vec<Entry>, has_json: bool, dark: bool, recent: Vec<str>) -> Vec<PalItem> {
     let out: Vec<PalItem> = Vec.new()
+    for i in 0..recent.len() {
+        out.push(PalItem { label: "Recent: ${pal_base(recent[i].clone())}", msg: Msg.OpenPath { path: recent[i].clone() } })
+    }
     for i in 0..entries.len() {
         out.push(PalItem { label: "Open  ${entries[i].name}", msg: Msg.Open { ix: i } })
     }
@@ -23,24 +36,90 @@ pub fn pal_items(entries: Vec<Entry>, has_json: bool, dark: bool) -> Vec<PalItem
     out
 }
 
-// Items whose label contains every word of the query, in order of the list.
-pub fn pal_filter(items: Vec<PalItem>, q: str) -> Vec<u64> {
-    let hits: Vec<u64> = Vec.new()
+// Field items for the open JSON file: only while something is typed, only fields whose path
+// contains every typed word, at most 50 (the palette shows 12).
+pub fn pal_fields(fields: Vec<Field>, q: str) -> Vec<PalItem> {
+    let out: Vec<PalItem> = Vec.new()
     let ql = q.lower()
+    if ql.len() == 0 { return out }
+    for i in 0..fields.len() {
+        if out.len() >= 50 { break }
+        let lab = fields[i].path.lower()
+        if pal_words_in(lab, ql.clone()) { out.push(PalItem { label: "Field: ${fields[i].path}", msg: Msg.PickField { ix: i } }) }
+    }
+    out
+}
+
+priv fn pal_words_in(lab: str, ql: str) -> bool {
+    let start: u64 = 0
+    while start <= ql.len() {
+        let sp = start
+        while sp < ql.len() && ql.byte(sp) != 32u8 { sp = sp + 1 }
+        if sp > start {
+            if !lab.contains(ql[start..sp]) { return false }
+        }
+        start = sp + 1
+    }
+    true
+}
+
+priv fn pal_alnum(b: u8) -> bool {
+    (b >= 48u8 && b <= 57u8) || (b >= 97u8 && b <= 122u8) || (b >= 65u8 && b <= 90u8)
+}
+
+// The label without its kind prefix ("Open  ", "Recent: ", "Field: ").
+priv fn pal_core(lab: str) -> str {
+    let i: u64 = 0
+    while i + 1 < lab.len() && i < 10 {
+        if (lab.byte(i) == 58u8 && lab.byte(i + 1) == 32u8) || (lab.byte(i) == 32u8 && lab.byte(i + 1) == 32u8) {
+            return lab[i + 2..lab.len()].clone()
+        }
+        i = i + 1
+    }
+    lab.clone()
+}
+
+// Does `w` occur in `lab` as a whole word (not touching letters or digits on either side)?
+priv fn pal_whole(lab: str, w: str) -> bool {
+    if w.len() == 0 || w.len() > lab.len() { return false }
+    let p: u64 = 0
+    while p + w.len() <= lab.len() {
+        if lab[p..p + w.len()] == w {
+            let before = p == 0 || !pal_alnum(lab.byte(p - 1))
+            let after = p + w.len() == lab.len() || !pal_alnum(lab.byte(p + w.len()))
+            if before && after { return true }
+        }
+        p = p + 1
+    }
+    false
+}
+
+// 0: the label (or its text after the kind prefix) starts with the first typed word;
+// 1: the first word occurs as a whole word; 2: any other match.
+priv fn pal_rank(lab: str, ql: str) -> u8 {
+    let sp: u64 = 0
+    while sp < ql.len() && ql.byte(sp) != 32u8 { sp = sp + 1 }
+    if sp == 0 { return 0u8 }
+    let w = ql[0..sp].clone()
+    if lab.starts_with(w.clone()) || pal_core(lab.clone()).starts_with(w.clone()) { return 0u8 }
+    if pal_whole(lab, w) { return 1u8 }
+    2u8
+}
+
+// Items whose label contains every word of the query: starts-with first, then whole-word,
+// then substring; the list order is kept inside each group. Pure.
+pub fn pal_filter(items: Vec<PalItem>, q: str) -> Vec<u64> {
+    let ql = q.lower()
+    let g0: Vec<u64> = Vec.new()
+    let g1: Vec<u64> = Vec.new()
+    let g2: Vec<u64> = Vec.new()
     for i in 0..items.len() {
         let lab = items[i].label.lower()
-        let ok = true
-        let at: u64 = 0
-        let start: u64 = 0
-        while start <= ql.len() {
-            let sp = start
-            while sp < ql.len() && ql.byte(sp) != 32u8 { sp = sp + 1 }
-            if sp > start {
-                if !lab.contains(ql[start..sp]) { ok = false }
-            }
-            start = sp + 1
-        }
-        if ok { hits.push(i) }
+        if !pal_words_in(lab.clone(), ql.clone()) { continue }
+        let r = pal_rank(lab, ql.clone())
+        if r == 0u8 { g0.push(i) } else if r == 1u8 { g1.push(i) } else { g2.push(i) }
     }
-    hits
+    for k in 0..g1.len() { g0.push(g1[k]) }
+    for k in 0..g2.len() { g0.push(g2[k]) }
+    g0
 }
