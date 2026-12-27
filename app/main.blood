@@ -4,7 +4,7 @@ namespace vein
 // selected one in a virtual grid with a column header. Light theme. Usage: vein [file-or-folder]
 
 @derive(Eq, Show)
-pub enum Msg { SelField { ix: u64 }, SetFval { text: str }, FieldSql { mode: u8 }, ShowFields, ShowRows, SetFq { text: str }, ToggleType { bit: u8 }, SetPct { pct: u64 }, Open { ix: u64 }, Wheel { dy: f32 }, Page { dir: i64 }, Home, End, Quit, SetSql { text: str }, Run, Browse, IndexStep { gen: u64 }, LoadStep { gen: u64 }, CancelJob, ToggleTheme }
+pub enum Msg { SelField { ix: u64 }, SetFval { text: str }, FieldSql { mode: u8 }, ShowFields, ShowRows, SetFq { text: str }, ToggleType { bit: u8 }, SetPct { pct: u64 }, Open { ix: u64 }, Wheel { dy: f32 }, Page { dir: i64 }, Home, End, Quit, SetSql { text: str }, Run, Browse, IndexStep { gen: u64 }, LoadStep { gen: u64 }, CancelJob, ToggleTheme, OpenMenu, CloseMenu, SetMq { text: str }, MenuMove { d: i64 }, MenuRun, MenuPick { ix: u64 } }
 
 pub struct App {
     root: str,
@@ -31,6 +31,9 @@ pub struct App {
     ljob: LoadJob,
     lon: bool,
     dark: bool,
+    menu_on: bool,
+    menu_q: str,
+    menu_sel: u64,
 }
 
 priv fn run_sql(mut s: App) needs { std.sys.Fs, std.sys.Clock } {
@@ -80,6 +83,14 @@ priv fn open_entry(mut s: App, ix: u64) needs { std.sys.Fs } {
     s.gen = s.gen + 1
     s.table = load_table(s.entries[ix])
     s.has_table = true
+}
+
+// Run the k-th visible palette item by sending its Msg, then close the palette.
+priv fn menu_pick(mut s: App, mut cmds: ui.Cmds<Msg>, k: u64) {
+    let items = pal_items(s.entries.clone(), s.has_table && is_json(s.entries[s.sel].kind), s.dark)
+    let hits = pal_filter(items.clone(), s.menu_q)
+    s.menu_on = false
+    if k < hits.len() { cmds.send(items[hits[k]].msg.clone()) }
 }
 
 priv fn is_json(k: u8) -> bool { k == K_JSON || k == K_JSONL }
@@ -164,7 +175,38 @@ priv fn draw_fields(s: App, mut v: ui.View<Msg>) {
     }
 }
 
+priv fn draw_menu(s: App, mut v: ui.View<Msg>) {
+    let p = pal(s.dark)
+    let st_root = v.style(ui.Style { bg: .Some(p.bg), color: .Some(p.ink), pad: ui.Insets.all(40.0) })
+    let st_box = v.style(ui.Style { bg: .Some(p.panel), radius: 10.0, pad: ui.Insets.all(12.0), border_w: 1.0, border: .Some(p.line) })
+    let st_field = v.style(ui.Style { bg: .Some(p.bg), color: .Some(p.ink), radius: 6.0, pad: ui.Insets.xy(8.0, 4.0) })
+    let st_muted = v.style(ui.Style { color: .Some(p.muted), pad: ui.Insets.xy(8.0, 4.0) })
+    let st_item = v.style(ui.Style { pad: ui.Insets.xy(8.0, 6.0), radius: 6.0, color: .Some(p.ink), hover_bg: .Some(p.hover) })
+    let st_item_on = v.style(ui.Style { pad: ui.Insets.xy(8.0, 6.0), radius: 6.0, color: .Some(p.chip_on_fg), bg: .Some(p.sel) })
+    let items = pal_items(s.entries.clone(), s.has_table && is_json(s.entries[s.sel].kind), s.dark)
+    let hits = pal_filter(items.clone(), s.menu_q)
+    v.col("menu_root", ui.Box { h: .Fill, align: .Center, style: st_root }) { mut v =>
+        v.key(ui.KeyIn.Escape, ui.Mods {}, Msg.CloseMenu)
+        v.key(ui.KeyIn.Enter, ui.Mods {}, Msg.MenuRun)
+        v.key(ui.KeyIn.Down, ui.Mods {}, Msg.MenuMove { d: 1 })
+        v.key(ui.KeyIn.Up, ui.Mods {}, Msg.MenuMove { d: -1 })
+        v.col("menu", ui.Box { w: .Fixed(560.0), gap: 6.0, style: st_box }) { mut v =>
+            v.field("mq", "Type a command or file name", s.menu_q, ui.FieldSpec { w: .Fill, h: .Fixed(34.0), style: st_field }, |move text| Msg.SetMq { text })
+            if hits.len() == 0 { v.text("none", "Nothing matches.", st_muted) }
+            let shown = if hits.len() > 12 { 12 } else { hits.len() }
+            for k in 0..shown {
+                v.col_ix(k, ui.Box { style: if k == s.menu_sel { st_item_on } else { st_item } }) { mut v =>
+                    v.on_click(Msg.MenuPick { ix: k })
+                    v.text("l", items[hits[k]].label.clone(), if k == s.menu_sel { st_item_on } else { st_item })
+                }
+            }
+            v.text("hint", "Enter to run, Up and Down to move, Esc to close", st_muted)
+        }
+    }
+}
+
 priv fn draw(s: App, mut v: ui.View<Msg>) {
+    if s.menu_on { draw_menu(s, mut v); return }
     let p = pal(s.dark)
     let st_field = if s.dark { v.style(ui.Style { bg: .Some(p.panel), color: .Some(p.ink), radius: 6.0, pad: ui.Insets.xy(8.0, 4.0) }) } else { ui.StyleId.none() }
     let ink = p.ink
@@ -183,6 +225,7 @@ priv fn draw(s: App, mut v: ui.View<Msg>) {
 
     v.row("root", ui.Box { h: .Fill, gap: 0.0, style: st_root }) { mut v =>
         v.key(ui.KeyIn.Escape, ui.Mods {}, Msg.Quit)
+        v.key(ui.KeyIn.Char { ch: 107u32 }, ui.Mods { cmd: true }, Msg.OpenMenu)
         v.col("side", ui.Box { w: .Fixed(280.0), h: .Fill, gap: 6.0, style: st_side }) { mut v =>
             v.text("brand", "Vein", st_title)
             v.text("root", s.root, st_muted)
@@ -197,6 +240,7 @@ priv fn draw(s: App, mut v: ui.View<Msg>) {
                     }
                 }
             }
+            chip(mut v, p, "cmds", "Commands (Cmd+K)", false, Msg.OpenMenu)
             chip(mut v, p, "theme", if s.dark { "Light theme" } else { "Dark theme" }, false, Msg.ToggleTheme)
         }
         v.col("main", ui.Box { h: .Fill, gap: 0.0 }) { mut v =>
@@ -293,7 +337,7 @@ priv fn draw(s: App, mut v: ui.View<Msg>) {
 pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Clock } {
     let root = std.sys.Env.arg(0) ?? "."
     let entries = scan(root)
-    let app = App { root, entries, sel: 0, table: Table.empty(), has_table: false, sql: "", db_for: 0, res: Res.empty(), show_res: false, cache: CACHE_PATH, view: 0, fix: FieldIndex.empty(), fix_for: 0, fq: "", fmask: 0, fpct: 0, fsel: "", fval: "", ijob: index_idle(), ion: false, gen: 0, ljob: load_idle(), lon: false, dark: false }
+    let app = App { root, entries, sel: 0, table: Table.empty(), has_table: false, sql: "", db_for: 0, res: Res.empty(), show_res: false, cache: CACHE_PATH, view: 0, fix: FieldIndex.empty(), fix_for: 0, fq: "", fmask: 0, fpct: 0, fsel: "", fval: "", ijob: index_idle(), ion: false, gen: 0, ljob: load_idle(), lon: false, dark: false, menu_on: false, menu_q: "", menu_sel: 0 }
     if app.entries.len() > 0 { open_entry(mut app, 0) }
     provide { ui.WindowHost } {
         ui.app.run("Vein", 1100.0, 700.0, app, draw, |mut s, move msg, mut cmds| {
@@ -355,6 +399,20 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Cloc
                         }
                     }
                 },
+                Msg.OpenMenu => { s.menu_on = true; s.menu_q = ""; s.menu_sel = 0 },
+                Msg.CloseMenu => { s.menu_on = false },
+                Msg.SetMq { text } => { s.menu_q = text; s.menu_sel = 0 },
+                Msg.MenuMove { d } => {
+                    let n = pal_filter(pal_items(s.entries.clone(), s.has_table && is_json(s.entries[s.sel].kind), s.dark), s.menu_q).len()
+                    if n > 0 {
+                        let cur = s.menu_sel.to_i64() + d
+                        if cur < 0 { cur = 0 }
+                        if cur > n.to_i64() - 1 { cur = n.to_i64() - 1 }
+                        s.menu_sel = cur.to_u64()
+                    }
+                },
+                Msg.MenuRun => { menu_pick(mut s, mut cmds, s.menu_sel) },
+                Msg.MenuPick { ix } => { menu_pick(mut s, mut cmds, ix) },
                 Msg.ToggleTheme => { s.dark = !s.dark },
                 Msg.CancelJob => { s.lon = false; s.ion = false; s.gen = s.gen + 1; s.view = 0 },
                 Msg.SetFq { text } => { s.fq = text },

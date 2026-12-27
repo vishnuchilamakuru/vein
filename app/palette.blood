@@ -1,0 +1,45 @@
+namespace vein
+
+// The command palette (Cmd+K): a list of actions filtered by what you type.
+// Each item turns into one ordinary Msg, so the palette adds no new behavior of its own.
+
+pub struct PalItem {
+    label: str,
+    msg: Msg,
+}
+
+pub fn pal_items(entries: Vec<Entry>, has_json: bool, dark: bool) -> Vec<PalItem> {
+    let out: Vec<PalItem> = Vec.new()
+    for i in 0..entries.len() {
+        out.push(PalItem { label: "Open  ${entries[i].name}", msg: Msg.Open { ix: i } })
+    }
+    out.push(PalItem { label: "Show table rows", msg: Msg.ShowRows })
+    if has_json { out.push(PalItem { label: "Show fields (JSON)", msg: Msg.ShowFields }) }
+    out.push(PalItem { label: "Back to the table", msg: Msg.Browse })
+    out.push(PalItem { label: if dark { "Switch to light theme" } else { "Switch to dark theme" }, msg: Msg.ToggleTheme })
+    out.push(PalItem { label: "Run the SQL query", msg: Msg.Run })
+    out.push(PalItem { label: "Quit Vein", msg: Msg.Quit })
+    out
+}
+
+// Items whose label contains every word of the query, in order of the list.
+pub fn pal_filter(items: Vec<PalItem>, q: str) -> Vec<u64> {
+    let hits: Vec<u64> = Vec.new()
+    let ql = q.lower()
+    for i in 0..items.len() {
+        let lab = items[i].label.lower()
+        let ok = true
+        let at: u64 = 0
+        let start: u64 = 0
+        while start <= ql.len() {
+            let sp = start
+            while sp < ql.len() && ql.byte(sp) != 32u8 { sp = sp + 1 }
+            if sp > start {
+                if !lab.contains(ql[start..sp]) { ok = false }
+            }
+            start = sp + 1
+        }
+        if ok { hits.push(i) }
+    }
+    hits
+}
