@@ -562,7 +562,7 @@ test "settings page: reset clears saved widths, file and open table; palette ite
     assert back.files.len() == 0 && back.dark
     assert settings_clear_widths(mut app.cfg) == 0
     assert APP_VERSION == "0.1.0"
-    let items = pal_items(es, false, false)
+    let items = pal_items(es, false, false, Vec.new())
     let hit = pal_filter(items.clone(), "settings")
     assert hit.len() == 1 && items[hit[0]].msg == Msg.ShowSettings
 }
