@@ -1,0 +1,78 @@
+namespace vein
+
+// A query result held as flat text cells so the same virtual grid can draw it.
+// At most MAX_RESULT_ROWS rows are kept; `capped` tells the UI to say so.
+
+pub const MAX_RESULT_ROWS: u64 = 100000
+
+pub struct Res {
+    names: Vec<str>,
+    widths: Vec<f32>,
+    cells: Vec<str>,
+    nrows: u64,
+    capped: bool,
+    list: ui.VList,
+    ms: u64,
+    error: str,
+}
+
+pub fn Res.empty() -> Res {
+    let hs: Vec<i64> = Vec.new()
+    let hd: Vec<bool> = Vec.new()
+    Res { names: Vec.new(), widths: Vec.new(), cells: Vec.new(), nrows: 0, capped: false,
+          list: ui.VList.from(16, 8, hs, hd, 600.0, 200.0), ms: 0, error: "" }
+}
+
+pub fn Res.failed(msg: str) -> Res {
+    let r = Res.empty()
+    r.error = msg.clone()
+    r
+}
+
+pub fn Res.cell(r: Res, row: u64, col: u64) -> str { r.cells[row * r.names.len() + col].clone() }
+
+priv fn show(v: view bsqlite.OwnedVal) -> str {
+    match v {
+        .Null => "NULL",
+        .Int(i) => "${i}",
+        .Real(r) => "${r}",
+        .Text(t) => std.text.from_utf8_lossy(t.view_of()),
+        .Blob(_) => "<blob>",
+    }
+}
+
+pub fn Res.from_rows(rs: bsqlite.RowSet, ms: u64) -> Res {
+    let out = Res.empty()
+    let ncol = rs.columns.len()
+    for c in 0..ncol { out.names.push(rs.columns[c].name.clone()) }
+    let total = rs.len()
+    let n = if total > MAX_RESULT_ROWS { MAX_RESULT_ROWS } else { total }
+    out.capped = total > MAX_RESULT_ROWS
+    for r in 0..n {
+        for c in 0..ncol {
+            let cell = rs.cell(r, c)
+            match cell {
+                .Some(v) => { out.cells.push(show(v)) },
+                .None => { out.cells.push("") },
+            }
+        }
+    }
+    out.nrows = n
+    for c in 0..ncol {
+        let mx = out.names[c].len()
+        let r: u64 = 0
+        while r < n && r < 200 {
+            let l = out.cells[r * ncol + c].len()
+            if l > mx { mx = l }
+            r = r + 1
+        }
+        let w = mx.to_f32() * 7.5 + 20.0
+        out.widths.push(if w < 70.0 { 70.0 } else if w > 380.0 { 380.0 } else { w })
+    }
+    let hs: Vec<i64> = Vec.with_capacity(n)
+    let hd: Vec<bool> = Vec.with_capacity(n)
+    for _ in 0..n { hs.push(ui.engine.units(ROW_H)); hd.push(false) }
+    out.list = ui.VList.from(n + 16, 8, hs, hd, 600.0, 200.0)
+    out.ms = ms
+    out
+}

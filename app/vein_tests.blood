@@ -39,7 +39,7 @@ test "one frame of the UI builds with a table" {
     let root = provide { std.sys.Host } { make_demo() }
     let es = provide { std.sys.Host } { scan(root) }
     let t = provide { std.sys.Host } { load_table(es[0]) }
-    let app = App { root, entries: es, sel: 0, table: t, has_table: true }
+    let app = App { root, entries: es, sel: 0, table: t, has_table: true, sql: "", db_for: 0, res: Res.empty(), show_res: false, cache: "/tmp/vein-test-cache-ui.db" }
     let w = ui.Scene.open<Msg>(64, 1100.0, 700.0)
     let sh = ui.FakeShell {}
     let _ = w.step_with(app, mut sh, ui.OutlineText {}, draw)
@@ -76,17 +76,40 @@ test "sql loader infers types and answers a GROUP BY" {
     assert k[2] == 0u8
     assert k[3] == 0u8
     let n = provide { std.sys.Host } {
-        match build_db(t) {
-            .Some(db) => {
-                let out = try {
-                    let rs = db.query("SELECT \"na'me\", COUNT(*), SUM(id) FROM data GROUP BY 1 ORDER BY 1")?
-                    rs.len()
-                } catch { _ => 99 }
-                bsqlite.Database.close(move db)
-                out
-            },
-            .None => 98,
+        if !build_db(t, "/tmp/vein-test-cache-load.db") { 98 } else {
+            let opened: Option<bsqlite.Database> = try { .Some(bsqlite.Database.open("/tmp/vein-test-cache-load.db")?) } catch { _ => .None }
+            match opened {
+                .Some(db) => {
+                    let out = try {
+                        let rs = db.query("SELECT \"na'me\", COUNT(*), SUM(id) FROM data GROUP BY 1 ORDER BY 1")?
+                        rs.len()
+                    } catch { _ => 99 }
+                    bsqlite.Database.close(move db)
+                    out
+                },
+                .None => 97,
+            }
         }
     }
     assert n == 2
+}
+
+test "run_sql fills the result grid and reports a SQL error" {
+    let root = provide { std.sys.Host } { make_demo() }
+    let es = provide { std.sys.Host } { scan(root) }
+    let t = provide { std.sys.Host } { load_table(es[0]) }
+    let app = App { root, entries: es, sel: 0, table: t, has_table: true, sql: "SELECT name, SUM(qty) AS q FROM data GROUP BY name ORDER BY q DESC", db_for: 0, res: Res.empty(), show_res: false, cache: "/tmp/vein-test-cache-ui.db" }
+    provide { std.sys.Host } { run_sql(mut app) }
+    assert app.show_res
+    assert app.res.error.len() == 0
+    assert app.res.nrows == 3
+    assert app.res.names[1] == "q"
+    assert app.res.cell(0, 0) == "pad"
+    assert app.res.cell(0, 1) == "7"
+    app.sql = "SELEC nope"
+    provide { std.sys.Host } { run_sql(mut app) }
+    assert app.res.error.len() > 0
+    let w = ui.Scene.open<Msg>(64, 1100.0, 700.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(app, mut sh, ui.OutlineText {}, draw)
 }

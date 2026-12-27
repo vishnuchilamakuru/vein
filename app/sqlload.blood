@@ -84,6 +84,7 @@ pub fn type_name(k: u8) -> str {
 }
 
 priv fn fill(mut db: bsqlite.Database, t: Table) needs { std.sys.Fs } fails { bsqlite.Error } {
+    let _ = db.exec("DROP TABLE IF EXISTS data")?
     let kinds = infer_types(t)
     let ncol = t.names.len()
     let ddl = std.bytes.Bytes.with_capacity(1024)
@@ -127,14 +128,18 @@ priv fn fill(mut db: bsqlite.Database, t: Table) needs { std.sys.Fs } fails { bs
     let _ = db.exec("COMMIT")?
 }
 
-// Some(db) on success; None (db closed) when loading failed.
-pub fn build_db(t: Table) -> Option<bsqlite.Database> needs { std.sys.Fs } {
-    let opened: Option<bsqlite.Database> = try { .Some(bsqlite.Database.open_memory_rw()?) } catch { _ => .None }
+// Where the loaded table lives. One scratch file in the OS temp folder; each load replaces it.
+pub const CACHE_PATH: str = "/tmp/vein-cache.db"
+
+// Load the table into the cache file. True on success.
+pub fn build_db(t: Table, path: str) -> bool needs { std.sys.Fs } {
+    let opened: Option<bsqlite.Database> = try { .Some(bsqlite.Database.open_rw(path)?) } catch { _ => .None }
     match opened {
         .Some(db) => {
             let ok = try { fill(mut db, t)?; true } catch { _ => false }
-            if ok { .Some(db) } else { bsqlite.Database.close(move db); .None }
+            bsqlite.Database.close(move db)
+            ok
         },
-        .None => .None,
+        .None => false,
     }
 }

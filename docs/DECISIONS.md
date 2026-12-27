@@ -23,7 +23,8 @@ A running log so any session (human or agent) can pick the project up cold.
 ## Build log
 - 2026-12-27: v0.1 skeleton in `app/` (branch `feat/v0.1-skeleton`): folder scan, file list sidebar, virtual grid with header, light theme. Run: `cd app && blood build vein.main -o vein && ./vein <file-or-folder>`. Tests: `cd app && blood test`.
 - 2026-12-27: CSV quoting (RFC 4180: quoted delimiters, doubled quotes, line breaks inside cells; CSV only, not TSV). 1M-row, 48 MB CSV loads in about 205 ms. Also fixed a trailing line break being kept in the last row's last cell.
-- Known gaps: SQL, JSON field search, Settings, dark theme, column resize.
+- 2026-12-27: SQL query bar (branch `feat/sql-bar`). Type a query against the table `data`, press Enter or Run; results use the same virtual grid (first 100000 rows kept), "Back to table" returns. Column types are inferred from the first 200 rows (INTEGER, REAL, else TEXT; "007" stays text). The loaded table is written once per file to a scratch database file (`/tmp/vein-cache.db`) and each query reopens it, because app state cannot hold the linear `Database` handle. 1M-row CSV loads into SQL in about 2.5 s (the UI waits during that first run). Errors show "SQL error near character N". Not done: cancel a long query, a result cap warning in the query itself, cleanup of the scratch file on exit.
+- Known gaps: JSON field search, Settings, dark theme, column resize.
 
 ## Open items
 - Live grid scroll check done (numbers in spike/RESULTS.md). Remaining: judge trackpad scrolling by eye.
