@@ -50,3 +50,63 @@ pub fn cm_sql(name: str, mode: u8, val: str) -> str {
     }
     "SELECT 'column' AS stat, ${cm_lit(name)} AS value UNION ALL SELECT 'values', COUNT(${c}) FROM data UNION ALL SELECT 'empty', COUNT(*) - COUNT(${c}) FROM data UNION ALL SELECT 'distinct values', COUNT(DISTINCT ${c}) FROM data UNION ALL SELECT 'smallest', MIN(${c}) FROM data UNION ALL SELECT 'largest', MAX(${c}) FROM data UNION ALL SELECT * FROM (SELECT 'top: ' || ${c}, COUNT(*) FROM data WHERE ${c} IS NOT NULL GROUP BY ${c} ORDER BY COUNT(*) DESC LIMIT 10)"
 }
+
+// ---- Filter chips: the active filters and sort are state; the query is rebuilt from them. ----
+
+// One filter on a column: op is CM_EQUALS or CM_CONTAINS.
+pub struct Flt { col: str, op: u8, val: str }
+
+pub fn flt_new(col: str, op: u8, val: str) -> Flt { Flt { col: col.clone(), op, val: val.clone() } }
+
+// The list without the filter at `i`.
+pub fn flt_without(v: Vec<Flt>, i: u64) -> Vec<Flt> {
+    let out: Vec<Flt> = Vec.new()
+    for k in 0..v.len() {
+        if k != i { out.push(flt_new(v[k].col.clone(), v[k].op, v[k].val.clone())) }
+    }
+    out
+}
+
+// The list with the filter at `i` replaced by `f`.
+pub fn flt_with(v: Vec<Flt>, i: u64, f: Flt) -> Vec<Flt> {
+    let out: Vec<Flt> = Vec.new()
+    for k in 0..v.len() {
+        if k == i { out.push(flt_new(f.col.clone(), f.op, f.val.clone())) }
+        else { out.push(flt_new(v[k].col.clone(), v[k].op, v[k].val.clone())) }
+    }
+    out
+}
+
+// Text of a filter chip, e.g. `region = west`, `customer contains 88`, `region is empty`.
+pub fn flt_label(f: Flt) -> str {
+    if f.op == CM_EQUALS {
+        if f.val.len() == 0 { return "${f.col} is empty" }
+        return "${f.col} = ${f.val}"
+    }
+    "${f.col} contains ${f.val}"
+}
+
+priv fn flt_cond(f: Flt) -> str {
+    let c = cm_ident(f.col.clone())
+    if f.op == CM_EQUALS {
+        if f.val.len() == 0 { return "(${c} IS NULL OR ${c} = '')" }
+        return "${c} = ${cm_lit(f.val.clone())}"
+    }
+    let w = "%${f.val}%"
+    "${c} LIKE ${cm_lit(w)}"
+}
+
+// SELECT over `data` with every filter ANDed and an optional sort (`sort` is "" for none).
+pub fn flt_sql(v: Vec<Flt>, sort: str, desc: bool) -> str {
+    let q = "SELECT * FROM data"
+    for k in 0..v.len() {
+        let cond = flt_cond(flt_new(v[k].col.clone(), v[k].op, v[k].val.clone()))
+        if k == 0 { q.push(" WHERE ${cond}") } else { q.push(" AND ${cond}") }
+    }
+    if sort.len() > 0 {
+        q.push(" ORDER BY ${cm_ident(sort)}")
+        if desc { q.push(" DESC") }
+    }
+    q.push(" LIMIT 100")
+    q
+}

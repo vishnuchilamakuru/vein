@@ -4,7 +4,7 @@ namespace vein
 // selected one in a virtual grid with a column header. Light theme. Usage: vein [file-or-folder]
 
 @derive(Eq, Show)
-pub enum Msg { PickCol { c: u64 }, ColSql { mode: u8 }, SetKey { key: str }, SetDelim { d: u8 }, SetEnc { e: u8 }, TableStep { gen: u64 }, SelField { ix: u64 }, SetFval { text: str }, FieldSql { mode: u8 }, ShowFields, ShowRows, SetFq { text: str }, ToggleType { bit: u8 }, SetPct { pct: u64 }, Open { ix: u64 }, Wheel { dy: f32 }, Page { dir: i64 }, Home, End, Quit, SetSql { text: str }, Run, Browse, IndexStep { gen: u64 }, LoadStep { gen: u64 }, CancelJob, ToggleTheme, OpenMenu, CloseMenu, SetMq { text: str }, MenuMove { d: i64 }, MenuRun, MenuPick { ix: u64 }, ColDrag { res: bool, c: u64, kind: u8, dx: f32 }, Step { dir: i64 }, FitCol { res: bool, c: u64 }, QueryPoll { gen: u64 }, FitAll, ToggleFollow, ThemePoll, ShowSettings, HideSettings, ResetWidths, PickField { ix: u64 }, OpenPath { path: str } }
+pub enum Msg { DelFlt { i: u64 }, EditFlt { i: u64 }, DelSort, ClearFlt, PickCol { c: u64 }, ColSql { mode: u8 }, SetKey { key: str }, SetDelim { d: u8 }, SetEnc { e: u8 }, TableStep { gen: u64 }, SelField { ix: u64 }, SetFval { text: str }, FieldSql { mode: u8 }, ShowFields, ShowRows, SetFq { text: str }, ToggleType { bit: u8 }, SetPct { pct: u64 }, Open { ix: u64 }, Wheel { dy: f32 }, Page { dir: i64 }, Home, End, Quit, SetSql { text: str }, Run, Browse, IndexStep { gen: u64 }, LoadStep { gen: u64 }, CancelJob, ToggleTheme, OpenMenu, CloseMenu, SetMq { text: str }, MenuMove { d: i64 }, MenuRun, MenuPick { ix: u64 }, ColDrag { res: bool, c: u64, kind: u8, dx: f32 }, Step { dir: i64 }, FitCol { res: bool, c: u64 }, QueryPoll { gen: u64 }, FitAll, ToggleFollow, ThemePoll, ShowSettings, HideSettings, ResetWidths, PickField { ix: u64 }, OpenPath { path: str } }
 
 pub struct App {
     root: str,
@@ -47,6 +47,7 @@ pub struct App {
     menu_sel: u64,
     rs_base: f32,
     settings_on: bool, tpoll: bool, cmc: u64,
+    flts: Vec<Flt>, fedit: u64, srt: str, srtd: bool,
 }
 
 priv fn run_sql(mut s: App) needs { std.sys.Fs, std.sys.Clock } {
@@ -104,6 +105,18 @@ priv fn start_run(mut s: App, mut cmds: ui.Cmds<Msg>) needs { std.sys.Fs, std.sy
     cmds.after(std.time.Duration { ns: 1000000 }, Msg.LoadStep { gen: s.gen })
 }
 
+// Rebuild the query from the active filters and sort and run it; with none left, back to the table.
+priv fn run_cm(mut s: App, mut cmds: ui.Cmds<Msg>) needs { std.sys.Fs, std.sys.Clock, std.sys.Env, std.sys.Process } {
+    if s.flts.len() == 0 && s.srt.len() == 0 { s.show_res = false; return }
+    if s.table.error.len() > 0 {
+        s.res = Res.failed("This file is too big to query with SQL.")
+        s.show_res = true
+        return
+    }
+    s.sql = flt_sql(s.flts.clone(), s.srt.clone(), s.srtd)
+    start_run(mut s, mut cmds)
+}
+
 // Files up to this size load in one go; bigger ones load in slices so the window stays alive.
 const SYNC_LOAD: u64 = 8388608
 
@@ -116,6 +129,10 @@ priv fn open_with(mut s: App, ix: u64, delim: u8, enc: u8, key: str) needs { std
     s.ov_enc = enc
     s.ov_key = key.clone()
     s.cmc = 0
+    s.flts = Vec.new()
+    s.fedit = 0
+    s.srt = ""
+    s.srtd = false
     stop_query(mut s)
     s.sel = ix
     s.db_for = 0
@@ -595,6 +612,21 @@ priv fn draw(s: App, mut v: ui.View<Msg>) {
                         }
                         if s.show_res { chip(mut v, p, "back", "Back to table", false, Msg.Browse) }
                     }
+                    if s.flts.len() > 0 || s.srt.len() > 0 {
+                        let st_fs = v.style(ui.Style { pad: ui.Insets.xy(8.0, 0.0) })
+                        v.row("fstrip", ui.Box { h: .Fixed(34.0), gap: 6.0, align: .Center, style: st_fs }) { mut v =>
+                            v.col("fl", ui.Box { w: .Hug }) { mut v => v.text("t", "Filters", st_cmname) }
+                            for i in 0..s.flts.len() {
+                                chip(mut v, p, "fe${i}", flt_label(flt_new(s.flts[i].col.clone(), s.flts[i].op, s.flts[i].val.clone())), s.fedit == i + 1, Msg.EditFlt { i })
+                                chip(mut v, p, "fd${i}", "×", false, Msg.DelFlt { i })
+                            }
+                            if s.srt.len() > 0 {
+                                chip(mut v, p, "fs", "sort ${s.srt} ${if s.srtd { "Z-A" } else { "A-Z" }}", false, Msg.DelSort)
+                                chip(mut v, p, "fsx", "×", false, Msg.DelSort)
+                            }
+                            chip(mut v, p, "fclear", "Clear all", false, Msg.ClearFlt)
+                        }
+                    }
                     if s.cmc > 0 && s.cmc <= t.names.len() {
                         v.row("cmenu", ui.Box { h: .Fixed(40.0), gap: 6.0, align: .Center, style: st_cm }) { mut v =>
                             v.col("cn", ui.Box { w: .Hug }) { mut v => v.text("t", "${t.names[s.cmc - 1]}", st_cmname) }
@@ -699,7 +731,7 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Cloc
     let cfg_path = settings_path()
     let cfg = settings_load(cfg_path.clone())
     let start_dark = if cfg.follow { os_dark() ?? cfg.dark } else { cfg.dark }
-    let app = App { root, entries, sel: 0, table: Table.empty(), has_table: false, sql: "", db_for: 0, res: Res.empty(), show_res: false, cache: my_cache.clone(), view: 0, fix: FieldIndex.empty(), fix_for: 0, fq: "", fmask: 0, fpct: 0, fsel: "", fval: "", ijob: index_idle(), ion: false, tjob: table_idle(), ov_delim: 0u8, ov_enc: 0u8, ov_key: "", ton: false, tsched: false, gen: 0, ljob: load_idle(), lon: false, qon: false, qpid: 0, qout: "${my_cache}.q.out", dark: start_dark, cfg: cfg.clone(), cfg_path, menu_on: false, menu_q: "", menu_sel: 0, rs_base: 0.0, settings_on: false, tpoll: false, cmc: 0 }
+    let app = App { root, entries, sel: 0, table: Table.empty(), has_table: false, sql: "", db_for: 0, res: Res.empty(), show_res: false, cache: my_cache.clone(), view: 0, fix: FieldIndex.empty(), fix_for: 0, fq: "", fmask: 0, fpct: 0, fsel: "", fval: "", ijob: index_idle(), ion: false, tjob: table_idle(), ov_delim: 0u8, ov_enc: 0u8, ov_key: "", ton: false, tsched: false, gen: 0, ljob: load_idle(), lon: false, qon: false, qpid: 0, qout: "${my_cache}.q.out", dark: start_dark, cfg: cfg.clone(), cfg_path, menu_on: false, menu_q: "", menu_sel: 0, rs_base: 0.0, settings_on: false, tpoll: false, cmc: 0, flts: Vec.new(), fedit: 0, srt: "", srtd: false }
     if app.entries.len() > 0 { open_entry(mut app, 0) }
     let cache_path = app.cache.clone()
     let code = provide { ui.WindowHost } {
@@ -726,13 +758,49 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Cloc
                 Msg.PickCol { c } => { s.cmc = if s.cmc == c + 1 { 0 } else { c + 1 } },
                 Msg.ColSql { mode } => {
                     if s.cmc > 0 && s.cmc <= s.table.names.len() {
-                        if s.table.error.len() > 0 {
+                        let name = s.table.names[s.cmc - 1].clone()
+                        if mode == 0u8 || mode == 1u8 {
+                            s.srt = name
+                            s.srtd = mode == 1u8
+                            run_cm(mut s, mut cmds)
+                        } else if mode == 3u8 || mode == 5u8 {
+                            let f = flt_new(name, mode, s.fval.clone())
+                            if s.fedit > 0 && s.fedit <= s.flts.len() { s.flts = flt_with(s.flts.clone(), s.fedit - 1, f) }
+                            else { s.flts.push(f) }
+                            s.fedit = 0
+                            s.fval = ""
+                            run_cm(mut s, mut cmds)
+                        } else if s.table.error.len() > 0 {
                             s.res = Res.failed("This file is too big to query with SQL.")
                             s.show_res = true
                         } else {
-                            s.sql = cm_sql(s.table.names[s.cmc - 1].clone(), mode, s.fval.clone())
+                            s.sql = cm_sql(name, mode, s.fval.clone())
                             start_run(mut s, mut cmds)
                         }
+                    }
+                },
+                Msg.DelFlt { i } => {
+                    s.flts = flt_without(s.flts.clone(), i)
+                    s.fedit = 0
+                    run_cm(mut s, mut cmds)
+                },
+                Msg.DelSort => {
+                    s.srt = ""
+                    run_cm(mut s, mut cmds)
+                },
+                Msg.ClearFlt => {
+                    s.flts = Vec.new()
+                    s.srt = ""
+                    s.fedit = 0
+                    run_cm(mut s, mut cmds)
+                },
+                Msg.EditFlt { i } => {
+                    if i < s.flts.len() {
+                        for c in 0..s.table.names.len() {
+                            if s.table.names[c] == s.flts[i].col { s.cmc = c + 1 }
+                        }
+                        s.fval = s.flts[i].val.clone()
+                        s.fedit = i + 1
                     }
                 },
                 Msg.FieldSql { mode } => {
