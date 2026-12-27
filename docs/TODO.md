@@ -19,7 +19,7 @@ Blood 0.0.24 is at `~/self/tools/blood/dist/blood`; PATH line: `export PATH="$HO
 - [ ] JSON: pick the wrapped array by hand, keep sibling members as columns.
 - [ ] CSV: manual delimiter or encoding override, UTF-16, Windows-1252 specifics, comment lines.
 - [ ] Reading a big file into memory (`load_table`) and a `.json` index are still one blocking step.
-- [ ] Demo video, best after the live look.
+- [x] Demo video prep: storyboard and data script (`docs/DEMO.md`, `scripts/make-demo-data.sh`). [ ] Record it after the live look.
 - [ ] Follow the system light/dark setting.
 
 ## Spike measurements still open
