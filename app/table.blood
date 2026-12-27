@@ -200,6 +200,24 @@ pub fn Table.cell(t: Table, r: u64, col: u64) -> str {
     field(t.data.view_of(), t.starts[r], line_end(t, r), col, t.delim, t.quoted)
 }
 
+/// Default column widths: from the first 200 rows, about 7.5 pt per character, clamped to 70..380.
+pub fn Table.reset_widths(mut t: Table) {
+    t.widths = Vec.new()
+    let rows = t.starts.len()
+    let ncols = t.names.len()
+    for c in 0..ncols {
+        let mx: u64 = t.names[c].len()
+        let lim = if rows < 200 { rows } else { 200 }
+        for r in 0..lim {
+            let l = t.cell(r, c).len()
+            if l > mx { mx = l }
+        }
+        let w = mx.to_f32() * 7.5 + 20.0
+        t.widths.push(if w < 70.0 { 70.0 } else if w > 380.0 { 380.0 } else { w })
+    }
+    if t.delim == 0u8 && ncols > 0 { t.widths[0] = 2000.0 }
+}
+
 /// Loads `e` into a Table. CSV/TSV use the first line as column names; JSON, JSONL and Markdown
 /// show one raw `line` column until their dedicated views land.
 pub fn load_table(e: Entry) -> Table needs { std.sys.Fs } {
@@ -248,19 +266,7 @@ pub fn load_table(e: Entry) -> Table needs { std.sys.Fs } {
     }
     for k in first..all.len() { t.starts.push(all[k]) }
     let rows = t.starts.len()
-    // column widths from the first 200 rows: about 7.5 pt per character, clamped
-    let ncols = t.names.len()
-    for c in 0..ncols {
-        let mx: u64 = t.names[c].len()
-        let lim = if rows < 200 { rows } else { 200 }
-        for r in 0..lim {
-            let l = t.cell(r, c).len()
-            if l > mx { mx = l }
-        }
-        let w = mx.to_f32() * 7.5 + 20.0
-        t.widths.push(if w < 70.0 { 70.0 } else if w > 380.0 { 380.0 } else { w })
-    }
-    if !tabular { t.widths[0] = 2000.0 }
+    Table.reset_widths(mut t)
     let hs: Vec<i64> = Vec.with_capacity(rows)
     let hd: Vec<bool> = Vec.with_capacity(rows)
     for _ in 0..rows { hs.push(ui.engine.units(ROW_H)); hd.push(false) }

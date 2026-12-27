@@ -3,6 +3,8 @@
 //   w<TAB><file path><TAB>120,80,200
 // Unknown or damaged lines are skipped. The file lives at $VEIN_SETTINGS, else $HOME/.config/vein/settings.txt.
 
+pub const APP_VERSION: str = "0.1.0"
+
 pub struct Settings {
     pub dark: bool,
     pub files: Vec<str>,
@@ -89,6 +91,14 @@ pub fn settings_put(mut cfg: Settings, move path: str, move ws: str) {
     }
     cfg.files.push(path)
     cfg.wstr.push(ws)
+}
+
+// Forget every saved column width (the theme stays). Returns how many files were forgotten.
+pub fn settings_clear_widths(mut cfg: Settings) -> u64 {
+    let n = cfg.files.len()
+    cfg.files = Vec.new()
+    cfg.wstr = Vec.new()
+    n
 }
 
 pub fn settings_widths(cfg: Settings, path: str) -> Option<Vec<f32>> {

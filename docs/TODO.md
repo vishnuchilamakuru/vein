@@ -12,8 +12,10 @@ Blood 0.0.24 is at `~/self/tools/blood/dist/blood`; PATH line: `export PATH="$HO
 
 ## Next features
 - [x] Column resize, keyboard paging, double-click a grip to fit a column.
-- [x] Remember the theme and column widths (settings file). [ ] Settings page.
+- [x] Remember the theme and column widths (settings file). [x] Settings page.
 - [x] Cancel a long running query (child process). [ ] Delete the scratch cache file (`/tmp/vein-cache.db`) on exit.
+- [x] Remember the theme and column widths (settings file). [x] Settings page.
+- [ ] Cancel a long running query; delete the scratch cache file (`/tmp/vein-cache.db`) on exit.
 - [ ] Palette extras: field-search items, recent files, fuzzy ranking.
 - [ ] Field search: open profile, range filters, more than one `[]` level, copy path (no clipboard call in the UI package so far).
 - [ ] JSON: pick the wrapped array by hand, keep sibling members as columns.
