@@ -44,3 +44,22 @@ test "one frame of the UI builds with a table" {
     let sh = ui.FakeShell {}
     let _ = w.step_with(app, mut sh, ui.OutlineText {}, draw)
 }
+
+test "csv quoting: delimiter, doubled quote, line break and quoted header" {
+    let root = "/tmp/vein-test-quoted"
+    let _ = provide { std.sys.Host } { try { std.sys.Fs.create_dir(root)? } catch { std.sys.IoError { .. } => () } }
+    let body = "id,\"full, name\",note\r\n1,\"Doe, Jane\",\"she said \"\"hi\"\"\"\r\n2,Bob,\"line one\nline two\"\r\n3,\"\",end\r\n"
+    let _ = provide { std.sys.Host } { try { std.sys.write_text("${root}/q.csv", body)? } catch { std.sys.IoError { .. } => () } }
+    let es = provide { std.sys.Host } { scan(root) }
+    assert es.len() == 1
+    let t = provide { std.sys.Host } { load_table(es[0]) }
+    assert t.names.len() == 3
+    assert t.names[1] == "full, name"
+    assert t.rows() == 3
+    assert t.cell(0, 1) == "Doe, Jane"
+    assert t.cell(0, 2) == "she said \"hi\""
+    assert t.cell(1, 0) == "2"
+    assert t.cell(1, 2) == "line one line two"
+    assert t.cell(2, 1) == ""
+    assert t.cell(2, 2) == "end"
+}

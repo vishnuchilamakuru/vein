@@ -2,7 +2,8 @@ namespace vein
 
 // One opened file as a virtual table: raw bytes plus a row-offset index, no per-row objects
 // (the layout the week-1 spike measured). Only visible rows are turned into text.
-// Known gap for v0.1: CSV quoting (commas inside quotes) is not handled yet.
+// CSV quoting (RFC 4180): fields may be wrapped in double quotes, hold the delimiter and line
+// breaks, and use "" for a quote. Quoting applies to CSV only; TSV has no quoting convention.
 
 pub const ROW_H: f32 = 22.0
 
@@ -12,6 +13,7 @@ pub struct Table {
     names: Vec<str>,
     widths: Vec<f32>,
     delim: u8,
+    quoted: bool,
     list: ui.VList,
     load_ms: u64,
     error: str,
@@ -21,7 +23,7 @@ pub fn Table.empty() -> Table {
     let hs: Vec<i64> = Vec.new()
     let hd: Vec<bool> = Vec.new()
     Table {
-        data: Vec.new(), starts: Vec.new(), names: Vec.new(), widths: Vec.new(), delim: 0u8,
+        data: Vec.new(), starts: Vec.new(), names: Vec.new(), widths: Vec.new(), delim: 0u8, quoted: false,
         list: ui.VList.from(16, 8, hs, hd, 600.0, 200.0), load_ms: 0, error: "",
     }
 }
@@ -30,10 +32,12 @@ pub fn Table.rows(t: Table) -> u64 { t.starts.len() }
 
 priv fn line_end(t: Table, r: u64) -> u64 {
     let e = if r + 1 < t.starts.len() { t.starts[r + 1] - 1 } else { t.data.len() }
+    // the last row can still carry its own line break
+    if e > t.starts[r] && t.data[e - 1] == 10u8 { e = e - 1 }
     if e > t.starts[r] && t.data[e - 1] == 13u8 { e - 1 } else { e }
 }
 
-priv fn field(d: [u8], start: u64, end: u64, col: u64, delim: u8) -> str {
+priv fn plain_field(d: [u8], start: u64, end: u64, col: u64, delim: u8) -> str {
     let a = start
     let c: u64 = 0
     while c < col {
@@ -44,12 +48,81 @@ priv fn field(d: [u8], start: u64, end: u64, col: u64, delim: u8) -> str {
     std.text.from_utf8_lossy(d[a..e])
 }
 
+/// Quote-aware field: finds column `col` of the line `start..end`, drops the wrapping quotes,
+/// turns "" into ", and shows line breaks inside a cell as spaces (the grid is one line per row).
+priv fn quoted_field(d: [u8], start: u64, end: u64, col: u64, delim: u8) -> str {
+    let fs = start
+    let c: u64 = 0
+    let inq = false
+    let i = start
+    let fe = end
+    let found = false
+    while i < end {
+        let b = d[i]
+        if b == 34u8 { inq = !inq }
+        else if b == delim && !inq {
+            if c == col { fe = i; found = true; break }
+            c = c + 1
+            fs = i + 1
+        }
+        i = i + 1
+    }
+    if !found && c != col { return "" }
+    let out: Vec<u8> = Vec.with_capacity(fe - fs)
+    let j = fs
+    let wrapped = fe - fs >= 2 && d[fs] == 34u8 && d[fe - 1] == 34u8
+    if wrapped { j = fs + 1; fe = fe - 1 }
+    while j < fe {
+        let b = d[j]
+        if b == 34u8 && wrapped && j + 1 < fe && d[j + 1] == 34u8 {
+            out.push(34u8)
+            j = j + 2
+        } else if b == 10u8 || b == 13u8 {
+            out.push(32u8)
+            j = j + 1
+        } else {
+            out.push(b)
+            j = j + 1
+        }
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+priv fn field(d: [u8], start: u64, end: u64, col: u64, delim: u8, quoted: bool) -> str {
+    if quoted && d.find_byte(start, end, 34u8) < end { return quoted_field(d, start, end, col, delim) }
+    plain_field(d, start, end, col, delim)
+}
+
+/// Starts of every line. With `quoted`, a line break inside a quoted field does not end the row.
+priv fn line_starts(d: [u8], quoted: bool) -> Vec<u64> {
+    let out: Vec<u64> = Vec.new()
+    let n = d.len()
+    let at: u64 = 0
+    if !quoted {
+        while at < n {
+            out.push(at)
+            at = d.find_byte(at, n, 10u8) + 1
+        }
+        return out
+    }
+    let inq = false
+    let i: u64 = 0
+    if n > 0 { out.push(0) }
+    while i < n {
+        let b = d[i]
+        if b == 34u8 { inq = !inq }
+        else if b == 10u8 && !inq && i + 1 < n { out.push(i + 1) }
+        i = i + 1
+    }
+    out
+}
+
 pub fn Table.cell(t: Table, r: u64, col: u64) -> str {
     if t.delim == 0u8 {
-        if col == 0 { return field(t.data.view_of(), t.starts[r], line_end(t, r), 0, 10u8) }
+        if col == 0 { return plain_field(t.data.view_of(), t.starts[r], line_end(t, r), 0, 10u8) }
         return ""
     }
-    field(t.data.view_of(), t.starts[r], line_end(t, r), col, t.delim)
+    field(t.data.view_of(), t.starts[r], line_end(t, r), col, t.delim, t.quoted)
 }
 
 /// Loads `e` into a Table. CSV/TSV use the first line as column names; JSON, JSONL and Markdown
@@ -65,21 +138,28 @@ pub fn load_table(e: Entry) -> Table needs { std.sys.Fs } {
     let d = t.data.view_of()
     let tabular = e.kind == K_CSV || e.kind == K_TSV
     t.delim = if e.kind == K_CSV { 44u8 } else if e.kind == K_TSV { 9u8 } else { 0u8 }
-    let at: u64 = 0
-    if tabular {
-        let hend = d.find_byte(0, d.len(), 10)
-        let hline = if hend > 0 && d[hend - 1] == 13u8 { hend - 1 } else { hend }
+    t.quoted = e.kind == K_CSV
+    let all = line_starts(d, t.quoted)
+    let first: u64 = 0
+    if tabular && all.len() > 0 {
+        let hs = all[0]
+        let he = if all.len() > 1 { all[1] - 1 } else { d.len() }
+        let hline = if he > hs && d[he - 1] == 13u8 { he - 1 } else { he }
+        // count columns: delimiters outside quotes, plus one
         let n: u64 = 1
-        for i in 0..hline { if d[i] == t.delim { n = n + 1 } }
-        for c in 0..n { t.names.push(field(d, 0, hline, c, t.delim)) }
-        at = hend + 1
+        let inq = false
+        for i in hs..hline {
+            if d[i] == 34u8 && t.quoted { inq = !inq }
+            else if d[i] == t.delim && !inq { n = n + 1 }
+        }
+        for c in 0..n { t.names.push(field(d, hs, hline, c, t.delim, t.quoted)) }
+        first = 1
+    } else if tabular {
+        t.names.push("")
     } else {
         t.names.push("line")
     }
-    while at < d.len() {
-        t.starts.push(at)
-        at = d.find_byte(at, d.len(), 10) + 1
-    }
+    for k in first..all.len() { t.starts.push(all[k]) }
     let rows = t.starts.len()
     // column widths from the first 200 rows: about 7.5 pt per character, clamped
     let ncols = t.names.len()

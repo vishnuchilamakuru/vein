@@ -22,7 +22,8 @@ A running log so any session (human or agent) can pick the project up cold.
 
 ## Build log
 - 2026-12-27: v0.1 skeleton in `app/` (branch `feat/v0.1-skeleton`): folder scan, file list sidebar, virtual grid with header, light theme. Run: `cd app && blood build vein.main -o vein && ./vein <file-or-folder>`. Tests: `cd app && blood test`.
-- Known gaps: CSV quoting, SQL, JSON field search, Settings, dark theme, column resize.
+- 2026-12-27: CSV quoting (RFC 4180: quoted delimiters, doubled quotes, line breaks inside cells; CSV only, not TSV). 1M-row, 48 MB CSV loads in about 205 ms. Also fixed a trailing line break being kept in the last row's last cell.
+- Known gaps: SQL, JSON field search, Settings, dark theme, column resize.
 
 ## Open items
 - Live grid scroll check done (numbers in spike/RESULTS.md). Remaining: judge trackpad scrolling by eye.
