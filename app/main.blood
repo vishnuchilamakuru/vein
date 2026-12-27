@@ -6,7 +6,7 @@ namespace vein
 priv fn rgb(hex: u32) -> ui.Color { ui.Color.from_rgb(hex, 1.0) }
 
 @derive(Eq, Show)
-pub enum Msg { ShowFields, ShowRows, SetFq { text: str }, ToggleType { bit: u8 }, SetPct { pct: u64 }, Open { ix: u64 }, Wheel { dy: f32 }, Page { dir: i64 }, Home, End, Quit, SetSql { text: str }, Run, Browse }
+pub enum Msg { SelField { ix: u64 }, SetFval { text: str }, FieldSql { mode: u8 }, ShowFields, ShowRows, SetFq { text: str }, ToggleType { bit: u8 }, SetPct { pct: u64 }, Open { ix: u64 }, Wheel { dy: f32 }, Page { dir: i64 }, Home, End, Quit, SetSql { text: str }, Run, Browse }
 
 pub struct App {
     root: str,
@@ -63,6 +63,8 @@ priv fn open_entry(mut s: App, ix: u64) needs { std.sys.Fs } {
     s.fq = ""
     s.fmask = 0
     s.fpct = 0
+    s.fsel = ""
+    s.fval = ""
     s.table = load_table(s.entries[ix])
     s.has_table = true
 }
@@ -85,6 +87,8 @@ priv fn draw_fields(s: App, mut v: ui.View<Msg>) {
     let st_pad = v.style(ui.Style { pad: ui.Insets.xy(8.0, 4.0), color: .Some(rgb(0x18181bu32)) })
     let st_head = v.style(ui.Style { pad: ui.Insets.xy(8.0, 4.0), color: .Some(muted), bg: .Some(panel) })
     let st_bar = v.style(ui.Style { pad: ui.Insets.xy(8.0, 6.0) })
+    let st_sel = v.style(ui.Style { bg: .Some(rgb(0xfee2e2u32)) })
+    let st_none = v.style(ui.Style { hover_bg: .Some(rgb(0xf4f4f5u32)) })
     let ix = s.fix
     if ix.error.len() > 0 {
         v.text("ferr", ix.error, st_pad)
@@ -106,6 +110,17 @@ priv fn draw_fields(s: App, mut v: ui.View<Msg>) {
         chip(mut v, "p2", "90%+", s.fpct == 90, Msg.SetPct { pct: 90 })
         chip(mut v, "p3", "100%", s.fpct == 100, Msg.SetPct { pct: 100 })
     }
+    if s.fsel.len() > 0 {
+        v.row("fact", ui.Box { h: .Fixed(46.0), gap: 8.0, align: .Center, style: st_bar }) { mut v =>
+            v.text("sl", "Selected: ${s.fsel}", st_pad)
+            v.field("fval", "value (optional)", s.fval, ui.FieldSpec { w: .Fixed(220.0), h: .Fixed(32.0) }, |move text| Msg.SetFval { text })
+            chip(mut v, "a0", "Show as column", false, Msg.FieldSql { mode: 0 })
+            chip(mut v, "a1", "Where equals", false, Msg.FieldSql { mode: 1 })
+            chip(mut v, "a2", "Where contains", false, Msg.FieldSql { mode: 2 })
+        }
+    } else {
+        v.text("shint", "Click a field to show it as a column or filter on its value.", st_muted)
+    }
     let hits = filter_fields(ix, s.fq, s.fmask, s.fpct)
     let shown = if hits.len() > 500 { 500 } else { hits.len() }
     v.text("finfo", "${hits.len()} of ${ix.fields.len()} fields, ${ix.records} records, indexed in ${ix.ms} ms${if hits.len() > 500 { " (first 500 shown)" } else { "" }}", st_muted)
@@ -118,7 +133,8 @@ priv fn draw_fields(s: App, mut v: ui.View<Msg>) {
     v.scroll("frows", ui.Box { h: .Fill }) { mut v =>
         for k in 0..shown {
             let f = ix.fields[hits[k]]
-            v.row_ix(k, ui.Box { h: .Fixed(ROW_H), align: .Center }) { mut v =>
+            v.row_ix(k, ui.Box { h: .Fixed(ROW_H), align: .Center, style: if f.path == s.fsel { st_sel } else { st_none } }) { mut v =>
+                v.on_click(Msg.SelField { ix: hits[k] })
                 v.col("a", ui.Box { w: .Fixed(300.0) }) { mut v => v.text("t", f.path, st_pad) }
                 v.col("b", ui.Box { w: .Fixed(110.0) }) { mut v => v.text("t", type_names(f.types), st_pad) }
                 v.col("c", ui.Box { w: .Fixed(110.0) }) { mut v => v.text("t", "${if ix.records > 0 { f.count * 100 / ix.records } else { 0 }}% (${f.count})", st_pad) }
@@ -170,10 +186,10 @@ priv fn draw(s: App, mut v: ui.View<Msg>) {
             }
             if !s.has_table {
                 v.text("empty", "No eligible files here. Vein opens CSV, TSV, JSON, JSONL and Markdown.", st_pad)
-            } else if s.table.error.len() > 0 {
-                v.text("err", s.table.error, st_pad)
             } else if s.view == 1 {
                 draw_fields(s, mut v)
+            } else if s.table.error.len() > 0 {
+                v.text("err", s.table.error, st_pad)
             } else {
                 let t = s.table
                 let st_bar = v.style(ui.Style { pad: ui.Insets.xy(8.0, 6.0) })
@@ -261,6 +277,24 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Cloc
                 Msg.Run => { run_sql(mut s) },
                 Msg.Browse => { s.show_res = false },
                 Msg.ShowRows => { s.view = 0 },
+                Msg.SelField { ix } => { s.fsel = s.fix.fields[ix].path.clone() },
+                Msg.SetFval { text } => { s.fval = text },
+                Msg.FieldSql { mode } => {
+                    let q = field_sql(s.fsel, mode, s.fval)
+                    if s.table.error.len() > 0 {
+                        s.res = Res.failed("This file is too big to query with SQL. Field search still works.")
+                        s.show_res = true
+                        s.view = 0
+                    } else if q.len() == 0 {
+                        s.res = Res.failed("This path has more than one array level; query it by hand in SQL.")
+                        s.show_res = true
+                        s.view = 0
+                    } else {
+                        s.sql = q
+                        s.view = 0
+                        run_sql(mut s)
+                    }
+                },
                 Msg.ShowFields => {
                     s.view = 1
                     if s.fix_for != s.sel + 1 { s.fix = build_index(s.entries[s.sel]); s.fix_for = s.sel + 1 }

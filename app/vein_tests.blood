@@ -143,7 +143,7 @@ test "fields view draws one frame" {
     let es = provide { std.sys.Host } { scan("/tmp/vein-test-fields-ui") }
     let t = provide { std.sys.Host } { load_table(es[0]) }
     let ix = provide { std.sys.Host } { build_index(es[0]) }
-    let app = App { root: "/tmp/vein-test-fields-ui", entries: es, sel: 0, table: t, has_table: true, sql: "", db_for: 0, res: Res.empty(), show_res: false, cache: "/tmp/vein-test-cache-f.db", view: 1, fix: ix, fix_for: 1, fq: "user", fmask: 0, fpct: 0, fsel: "", fval: "" }
+    let app = App { root: "/tmp/vein-test-fields-ui", entries: es, sel: 0, table: t, has_table: true, sql: "", db_for: 0, res: Res.empty(), show_res: false, cache: "/tmp/vein-test-cache-f.db", view: 1, fix: ix, fix_for: 1, fq: "user", fmask: 0, fpct: 0, fsel: "user.email", fval: "a" }
     let w = ui.Scene.open<Msg>(64, 1100.0, 700.0)
     let sh = ui.FakeShell {}
     let _ = w.step_with(app, mut sh, ui.OutlineText {}, draw)
