@@ -20,6 +20,10 @@ A running log so any session (human or agent) can pick the project up cold.
 - CSV into bsqlite, 1M rows: about 0.65 s, GROUP BY 64 to 94 ms. GO. Missing SQL features: WITH RECURSIVE, RIGHT/FULL joins, REGEXP, EXPLAIN, ATTACH, json_group_*.
 - Grid (pkg/ui VList): headless frame about 156 us average. Live window run (2026-12-27): about 55 us average, max 317 us, 0 frames over 20 ms. GO WITH CHANGES: not vsync-paced, so judge trackpad scrolling by eye.
 
+## Build log
+- 2026-12-27: v0.1 skeleton in `app/` (branch `feat/v0.1-skeleton`): folder scan, file list sidebar, virtual grid with header, light theme. Run: `cd app && blood build vein.main -o vein && ./vein <file-or-folder>`. Tests: `cd app && blood test`.
+- Known gaps: CSV quoting, SQL, JSON field search, Settings, dark theme, column resize.
+
 ## Open items
 - Live grid scroll check done (numbers in spike/RESULTS.md). Remaining: judge trackpad scrolling by eye.
 - A `--auto` flag was tried and dropped: `ui.app.run` has no startup hook, and a hand-copied run loop stalls the frame driver. Pressing `b` by hand works.

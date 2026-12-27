@@ -1,0 +1,103 @@
+namespace vein
+
+// One opened file as a virtual table: raw bytes plus a row-offset index, no per-row objects
+// (the layout the week-1 spike measured). Only visible rows are turned into text.
+// Known gap for v0.1: CSV quoting (commas inside quotes) is not handled yet.
+
+pub const ROW_H: f32 = 22.0
+
+pub struct Table {
+    data: Vec<u8>,
+    starts: Vec<u64>,
+    names: Vec<str>,
+    widths: Vec<f32>,
+    delim: u8,
+    list: ui.VList,
+    load_ms: u64,
+    error: str,
+}
+
+pub fn Table.empty() -> Table {
+    let hs: Vec<i64> = Vec.new()
+    let hd: Vec<bool> = Vec.new()
+    Table {
+        data: Vec.new(), starts: Vec.new(), names: Vec.new(), widths: Vec.new(), delim: 0u8,
+        list: ui.VList.from(16, 8, hs, hd, 600.0, 200.0), load_ms: 0, error: "",
+    }
+}
+
+pub fn Table.rows(t: Table) -> u64 { t.starts.len() }
+
+priv fn line_end(t: Table, r: u64) -> u64 {
+    let e = if r + 1 < t.starts.len() { t.starts[r + 1] - 1 } else { t.data.len() }
+    if e > t.starts[r] && t.data[e - 1] == 13u8 { e - 1 } else { e }
+}
+
+priv fn field(d: [u8], start: u64, end: u64, col: u64, delim: u8) -> str {
+    let a = start
+    let c: u64 = 0
+    while c < col {
+        a = d.find_byte(a, end, delim) + 1
+        c = c + 1
+    }
+    let e = d.find_byte(a, end, delim)
+    std.text.from_utf8_lossy(d[a..e])
+}
+
+pub fn Table.cell(t: Table, r: u64, col: u64) -> str {
+    if t.delim == 0u8 {
+        if col == 0 { return field(t.data.view_of(), t.starts[r], line_end(t, r), 0, 10u8) }
+        return ""
+    }
+    field(t.data.view_of(), t.starts[r], line_end(t, r), col, t.delim)
+}
+
+/// Loads `e` into a Table. CSV/TSV use the first line as column names; JSON, JSONL and Markdown
+/// show one raw `line` column until their dedicated views land.
+pub fn load_table(e: Entry) -> Table needs { std.sys.Fs } {
+    let t = Table.empty()
+    if e.size > MAX_BYTES {
+        t.error = "Too big for now: ${size_label(e.size)} (v0.1 loads up to ${size_label(MAX_BYTES)})."
+        return t
+    }
+    let t0 = std.perf.now_ns()
+    t.data = std.sys.Fs.read(e.path) ?? Vec.new()
+    let d = t.data.view_of()
+    let tabular = e.kind == K_CSV || e.kind == K_TSV
+    t.delim = if e.kind == K_CSV { 44u8 } else if e.kind == K_TSV { 9u8 } else { 0u8 }
+    let at: u64 = 0
+    if tabular {
+        let hend = d.find_byte(0, d.len(), 10)
+        let hline = if hend > 0 && d[hend - 1] == 13u8 { hend - 1 } else { hend }
+        let n: u64 = 1
+        for i in 0..hline { if d[i] == t.delim { n = n + 1 } }
+        for c in 0..n { t.names.push(field(d, 0, hline, c, t.delim)) }
+        at = hend + 1
+    } else {
+        t.names.push("line")
+    }
+    while at < d.len() {
+        t.starts.push(at)
+        at = d.find_byte(at, d.len(), 10) + 1
+    }
+    let rows = t.starts.len()
+    // column widths from the first 200 rows: about 7.5 pt per character, clamped
+    let ncols = t.names.len()
+    for c in 0..ncols {
+        let mx: u64 = t.names[c].len()
+        let lim = if rows < 200 { rows } else { 200 }
+        for r in 0..lim {
+            let l = t.cell(r, c).len()
+            if l > mx { mx = l }
+        }
+        let w = mx.to_f32() * 7.5 + 20.0
+        t.widths.push(if w < 70.0 { 70.0 } else if w > 380.0 { 380.0 } else { w })
+    }
+    if !tabular { t.widths[0] = 2000.0 }
+    let hs: Vec<i64> = Vec.with_capacity(rows)
+    let hd: Vec<bool> = Vec.with_capacity(rows)
+    for _ in 0..rows { hs.push(ui.engine.units(ROW_H)); hd.push(false) }
+    t.list = ui.VList.from(rows + 16, 8, hs, hd, 600.0, 200.0)
+    t.load_ms = (std.perf.now_ns() - t0) / 1000000
+    t
+}

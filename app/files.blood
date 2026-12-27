@@ -1,0 +1,74 @@
+namespace vein
+
+// Folder mode (PRD 5b): find the files Vein can open. v0.1 types: CSV, TSV, JSON, JSON Lines, Markdown.
+
+const K_CSV: u8 = 0u8
+const K_TSV: u8 = 1u8
+const K_JSON: u8 = 2u8
+const K_JSONL: u8 = 3u8
+const K_MD: u8 = 4u8
+const K_NONE: u8 = 255u8
+
+/// Largest file the skeleton loads whole into memory (the PRD size cap, adjustable later).
+const MAX_BYTES: u64 = 1073741824
+
+pub struct Entry {
+    path: str,
+    name: str,
+    size: u64,
+    kind: u8,
+}
+
+pub fn kind_of(name: str) -> u8 {
+    let n = name.lower()
+    if n.ends_with(".csv") { return K_CSV }
+    if n.ends_with(".tsv") { return K_TSV }
+    if n.ends_with(".jsonl") || n.ends_with(".ndjson") { return K_JSONL }
+    if n.ends_with(".json") { return K_JSON }
+    if n.ends_with(".md") || n.ends_with(".markdown") { return K_MD }
+    K_NONE
+}
+
+pub fn kind_label(k: u8) -> str {
+    if k == K_CSV { return "CSV" }
+    if k == K_TSV { return "TSV" }
+    if k == K_JSON { return "JSON" }
+    if k == K_JSONL { return "JSONL" }
+    "MD"
+}
+
+pub fn size_label(n: u64) -> str {
+    if n >= 1073741824 { return "${n / 1073741824} GB" }
+    if n >= 1048576 { return "${n / 1048576} MB" }
+    if n >= 1024 { return "${n / 1024} KB" }
+    "${n} B"
+}
+
+priv fn skipped_dir(path: str) -> bool {
+    path.contains("/.git/") || path.contains("/node_modules/")
+}
+
+priv fn file_size(path: str) -> u64 needs { std.sys.Fs } {
+    try { std.sys.Fs.stat(path)?.len } catch { std.sys.IoError { .. } => 0u64 }
+}
+
+/// A single eligible file becomes a one-entry list; a folder is walked (subfolders included,
+/// `.git` and `node_modules` skipped). Entries come back in path order.
+pub fn scan(root: str) -> Vec<Entry> needs { std.sys.Fs } {
+    let out: Vec<Entry> = Vec.new()
+    let k0 = kind_of(root)
+    if k0 != K_NONE {
+        out.push(Entry { path: root.clone(), name: root.clone(), size: file_size(root), kind: k0 })
+        return out
+    }
+    let walked: Vec<std.fs_ops.WalkEntry> = try { std.fs_ops.walk_dir(root)? } catch { std.sys.IoError { .. } => Vec.new() }
+    let cut = root.len() + 1
+    for e in walked {
+        if e.is_dir || skipped_dir(e.path) { continue }
+        let k = kind_of(e.path)
+        if k == K_NONE { continue }
+        let name = if e.path.len() > cut { e.path[cut..e.path.len()].clone() } else { e.path.clone() }
+        out.push(Entry { path: e.path.clone(), name, size: file_size(e.path), kind: k })
+    }
+    out
+}

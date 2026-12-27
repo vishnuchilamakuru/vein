@@ -1,0 +1,46 @@
+namespace vein
+
+// Headless checks: folder scan, table loading and parsing, and one frame of the real UI.
+// Run from this folder with `blood test`. The sample folder is made by the test itself.
+
+priv fn make_demo() -> str needs { std.sys.Fs } {
+    let root = "/tmp/vein-test-demo"
+    let _ = try { std.sys.Fs.create_dir(root)? } catch { std.sys.IoError { .. } => () }
+    let _ = try { std.sys.Fs.create_dir("${root}/sub")? } catch { std.sys.IoError { .. } => () }
+    let _ = try { std.sys.write_text("${root}/a.csv", "id,name,qty\n1,pen,3\r\n2,ink,5\n3,pad,7")? } catch { std.sys.IoError { .. } => () }
+    let _ = try { std.sys.write_text("${root}/sub/b.tsv", "x\ty\n1\t2\n")? } catch { std.sys.IoError { .. } => () }
+    let _ = try { std.sys.write_text("${root}/n.md", "# hi\ntext\n")? } catch { std.sys.IoError { .. } => () }
+    let _ = try { std.sys.write_text("${root}/skip.txt", "nope")? } catch { std.sys.IoError { .. } => () }
+    root
+}
+
+test "scan finds only eligible files" {
+    let root = provide { std.sys.Host } { make_demo() }
+    let es = provide { std.sys.Host } { scan(root) }
+    assert es.len() == 3
+    assert es[0].name == "a.csv"
+    assert es[1].name == "n.md"
+    assert es[2].name == "sub/b.tsv"
+}
+
+test "csv parses header, rows, CRLF and a last line without newline" {
+    let root = provide { std.sys.Host } { make_demo() }
+    let es = provide { std.sys.Host } { scan(root) }
+    let t = provide { std.sys.Host } { load_table(es[0]) }
+    assert t.names.len() == 3
+    assert t.names[1] == "name"
+    assert t.rows() == 3
+    assert t.cell(0, 1) == "pen"
+    assert t.cell(0, 2) == "3"
+    assert t.cell(2, 2) == "7"
+}
+
+test "one frame of the UI builds with a table" {
+    let root = provide { std.sys.Host } { make_demo() }
+    let es = provide { std.sys.Host } { scan(root) }
+    let t = provide { std.sys.Host } { load_table(es[0]) }
+    let app = App { root, entries: es, sel: 0, table: t, has_table: true }
+    let w = ui.Scene.open<Msg>(64, 1100.0, 700.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(app, mut sh, ui.OutlineText {}, draw)
+}

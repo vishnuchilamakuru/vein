@@ -1,0 +1,109 @@
+namespace vein
+
+// Vein v0.1 skeleton: open a file or a folder, list the eligible files in a sidebar, show the
+// selected one in a virtual grid with a column header. Light theme. Usage: vein [file-or-folder]
+
+priv fn rgb(hex: u32) -> ui.Color { ui.Color.from_rgb(hex, 1.0) }
+
+@derive(Copy, Eq, Show)
+pub enum Msg { Open { ix: u64 }, Wheel { dy: f32 }, Page { dir: i64 }, Home, End, Quit }
+
+pub struct App {
+    root: str,
+    entries: Vec<Entry>,
+    sel: u64,
+    table: Table,
+    has_table: bool,
+}
+
+priv fn open_entry(mut s: App, ix: u64) needs { std.sys.Fs } {
+    if ix >= s.entries.len() { return }
+    s.sel = ix
+    s.table = load_table(s.entries[ix])
+    s.has_table = true
+}
+
+priv fn draw(s: App, mut v: ui.View<Msg>) {
+    let ink = rgb(0x18181bu32)
+    let muted = rgb(0x71717au32)
+    let line = rgb(0xe4e4e7u32)
+    let panel = rgb(0xf4f4f5u32)
+    let accent = rgb(0xdc2626u32)
+    let st_root = v.style(ui.Style { bg: .Some(rgb(0xffffffu32)), color: .Some(ink) })
+    let st_side = v.style(ui.Style { bg: .Some(panel), color: .Some(ink), pad: ui.Insets.all(12.0), border_w: 1.0, border: .Some(line) })
+    let st_title = v.style(ui.Style { color: .Some(accent) })
+    let st_muted = v.style(ui.Style { color: .Some(muted) })
+    let st_pad = v.style(ui.Style { pad: ui.Insets.xy(8.0, 4.0), color: .Some(ink) })
+    let st_head = v.style(ui.Style { pad: ui.Insets.xy(8.0, 4.0), color: .Some(muted), bg: .Some(panel) })
+    let st_item = v.style(ui.Style { pad: ui.Insets.xy(8.0, 6.0), radius: 6.0, hover_bg: .Some(rgb(0xe4e4e7u32)) })
+    let st_item_on = v.style(ui.Style { pad: ui.Insets.xy(8.0, 6.0), radius: 6.0, bg: .Some(rgb(0xfee2e2u32)) })
+
+    v.row("root", ui.Box { h: .Fill, gap: 0.0, style: st_root }) { mut v =>
+        v.key(ui.KeyIn.Escape, ui.Mods {}, Msg.Quit)
+        v.col("side", ui.Box { w: .Fixed(280.0), h: .Fill, gap: 6.0, style: st_side }) { mut v =>
+            v.text("brand", "Vein", st_title)
+            v.text("root", s.root, st_muted)
+            v.text("count", "${s.entries.len()} files", st_muted)
+            v.scroll("files", ui.Box { h: .Fill, gap: 2.0 }) { mut v =>
+                for i in 0..s.entries.len() {
+                    let e = s.entries[i]
+                    v.col_ix(i, ui.Box { style: if i == s.sel { st_item_on } else { st_item } }) { mut v =>
+                        v.on_click(Msg.Open { ix: i })
+                        v.text("n", e.name, st_pad)
+                        v.text("m", "${kind_label(e.kind)} · ${size_label(e.size)}", st_muted)
+                    }
+                }
+            }
+        }
+        v.col("main", ui.Box { h: .Fill, gap: 0.0 }) { mut v =>
+            if !s.has_table {
+                v.text("empty", "No eligible files here. Vein opens CSV, TSV, JSON, JSONL and Markdown.", st_pad)
+            } else if s.table.error.len() > 0 {
+                v.text("err", s.table.error, st_pad)
+            } else {
+                let t = s.table
+                v.text("info", "${s.entries[s.sel].name}: ${t.rows()} rows, ${t.names.len()} columns, loaded in ${t.load_ms} ms", st_muted)
+                v.row("hdr", ui.Box { h: .Fixed(ROW_H), align: .Center }) { mut v =>
+                    for c in 0..t.names.len() {
+                        v.col_ix(c, ui.Box { w: .Fixed(t.widths[c]) }) { mut v => v.text("t", t.names[c], st_head) }
+                    }
+                }
+                v.col("body", ui.Box { h: .Fill }) { mut v =>
+                    v.on_input({ move ev => match ev.kind {
+                        .Wheel { dy, .. } => ui.Reply.Send(Msg.Wheel { dy }),
+                        _ => ui.Reply.Pass,
+                    } })
+                    let at = t.list.shown()
+                    v.list("rows", ui.Box { h: .Fill }, at) { mut v =>
+                        for r in at.first..at.end {
+                            v.row_ix(r, ui.Box { h: .Fixed(ROW_H), align: .Center }) { mut v =>
+                                for c in 0..t.names.len() {
+                                    v.col_ix(c, ui.Box { w: .Fixed(t.widths[c]) }) { mut v => v.text("t", t.cell(r, c), st_pad) }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } {
+    let root = std.sys.Env.arg(0) ?? "."
+    let entries = scan(root)
+    let app = App { root, entries, sel: 0, table: Table.empty(), has_table: false }
+    if app.entries.len() > 0 { open_entry(mut app, 0) }
+    provide { ui.WindowHost } {
+        ui.app.run("Vein", 1100.0, 700.0, app, draw, |mut s, move msg, mut cmds| {
+            match move msg {
+                Msg.Open { ix } => { open_entry(mut s, ix) },
+                Msg.Wheel { dy } => { if s.has_table { let _ = s.table.list.scroll_by(dy) } },
+                Msg.Page { dir } => { if s.has_table { let _ = s.table.list.scroll_by(dir.to_f32() * 600.0) } },
+                Msg.Home => { if s.has_table { let _ = s.table.list.scroll_to(0) } },
+                Msg.End => { if s.has_table { let _ = s.table.list.scroll_to(ui.engine.units(ROW_H * s.table.rows().to_f32())) } },
+                Msg.Quit => { cmds.quit() },
+            }
+        })
+    }
+}
