@@ -17,7 +17,7 @@ Blood 0.0.24 is at `~/self/tools/blood/dist/blood`; PATH line: `export PATH="$HO
 - [x] Palette extras: field-search items, recent files, ranking (headless only; look at it live).
 - [x] Field search: range filters, up to 4 `[]` levels. [x] Field profile. [ ] Copy path (no clipboard call in the UI package so far).
 - [ ] JSON: pick the wrapped array by hand, keep sibling members as columns.
-- [ ] CSV: manual delimiter or encoding override, UTF-16, Windows-1252 specifics, comment lines.
+- [x] CSV: manual delimiter and encoding override, UTF-16. [ ] Windows-1252 specifics, comment lines, saving the choice.
 - [x] Reading a big file (`load_table`) is sliced now. [ ] Still one step each: `.json` conversion (also in the field index), Latin-1 conversion.
 - [x] Demo video prep: storyboard and data script (`docs/DEMO.md`, `scripts/make-demo-data.sh`). [ ] Record it after the live look.
 

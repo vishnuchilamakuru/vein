@@ -38,6 +38,22 @@ pub fn pal_items(entries: Vec<Entry>, has_json: bool, dark: bool, recent: Vec<st
     out
 }
 
+// Commands for an open CSV/TSV file: pick the delimiter and the text encoding by hand.
+pub fn pal_csv_items() -> Vec<PalItem> {
+    let out: Vec<PalItem> = Vec.new()
+    out.push(PalItem { label: "CSV delimiter: detect", msg: Msg.SetDelim { d: 0u8 } })
+    out.push(PalItem { label: "CSV delimiter: comma", msg: Msg.SetDelim { d: 44u8 } })
+    out.push(PalItem { label: "CSV delimiter: semicolon", msg: Msg.SetDelim { d: 59u8 } })
+    out.push(PalItem { label: "CSV delimiter: tab", msg: Msg.SetDelim { d: 9u8 } })
+    out.push(PalItem { label: "CSV delimiter: pipe", msg: Msg.SetDelim { d: 124u8 } })
+    out.push(PalItem { label: "CSV encoding: detect", msg: Msg.SetEnc { e: 0u8 } })
+    out.push(PalItem { label: "CSV encoding: UTF-8", msg: Msg.SetEnc { e: 1u8 } })
+    out.push(PalItem { label: "CSV encoding: Latin-1", msg: Msg.SetEnc { e: 2u8 } })
+    out.push(PalItem { label: "CSV encoding: UTF-16 little-endian", msg: Msg.SetEnc { e: 3u8 } })
+    out.push(PalItem { label: "CSV encoding: UTF-16 big-endian", msg: Msg.SetEnc { e: 4u8 } })
+    out
+}
+
 // Field items for the open JSON file: only while something is typed, only fields whose path
 // contains every typed word, at most 50 (the palette shows 12).
 pub fn pal_fields(fields: Vec<Field>, q: str) -> Vec<PalItem> {

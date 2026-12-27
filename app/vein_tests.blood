@@ -39,7 +39,7 @@ test "one frame of the UI builds with a table" {
     let root = provide { std.sys.Host } { make_demo() }
     let es = provide { std.sys.Host } { scan(root) }
     let t = provide { std.sys.Host } { load_table(es[0]) }
-    let app = App { root, entries: es, sel: 0, table: t, has_table: true, sql: "", db_for: 0, res: Res.empty(), show_res: false, cache: "/tmp/vein-test-cache-ui.db", view: 0, fix: FieldIndex.empty(), fix_for: 0, fq: "", fmask: 0, fpct: 0, fsel: "", fval: "", ijob: index_idle(), ion: false, tjob: table_idle(), ton: false, tsched: false, gen: 0, ljob: load_idle(), lon: false, qon: false, qpid: 0, qout: "", dark: false, cfg: Settings.empty(), cfg_path: "", menu_on: false, menu_q: "", menu_sel: 0, rs_base: 0.0, settings_on: false, tpoll: false }
+    let app = App { root, entries: es, sel: 0, table: t, has_table: true, sql: "", db_for: 0, res: Res.empty(), show_res: false, cache: "/tmp/vein-test-cache-ui.db", view: 0, fix: FieldIndex.empty(), fix_for: 0, fq: "", fmask: 0, fpct: 0, fsel: "", fval: "", ijob: index_idle(), ion: false, tjob: table_idle(), ov_delim: 0u8, ov_enc: 0u8, ton: false, tsched: false, gen: 0, ljob: load_idle(), lon: false, qon: false, qpid: 0, qout: "", dark: false, cfg: Settings.empty(), cfg_path: "", menu_on: false, menu_q: "", menu_sel: 0, rs_base: 0.0, settings_on: false, tpoll: false }
     let w = ui.Scene.open<Msg>(64, 1100.0, 700.0)
     let sh = ui.FakeShell {}
     let _ = w.step_with(app, mut sh, ui.OutlineText {}, draw)
@@ -98,7 +98,7 @@ test "run_sql fills the result grid and reports a SQL error" {
     let root = provide { std.sys.Host } { make_demo() }
     let es = provide { std.sys.Host } { scan(root) }
     let t = provide { std.sys.Host } { load_table(es[0]) }
-    let app = App { root, entries: es, sel: 0, table: t, has_table: true, sql: "SELECT name, SUM(qty) AS q FROM data GROUP BY name ORDER BY q DESC", db_for: 0, res: Res.empty(), show_res: false, cache: "/tmp/vein-test-cache-ui.db", view: 0, fix: FieldIndex.empty(), fix_for: 0, fq: "", fmask: 0, fpct: 0, fsel: "", fval: "", ijob: index_idle(), ion: false, tjob: table_idle(), ton: false, tsched: false, gen: 0, ljob: load_idle(), lon: false, qon: false, qpid: 0, qout: "", dark: false, cfg: Settings.empty(), cfg_path: "", menu_on: false, menu_q: "", menu_sel: 0, rs_base: 0.0, settings_on: false, tpoll: false }
+    let app = App { root, entries: es, sel: 0, table: t, has_table: true, sql: "SELECT name, SUM(qty) AS q FROM data GROUP BY name ORDER BY q DESC", db_for: 0, res: Res.empty(), show_res: false, cache: "/tmp/vein-test-cache-ui.db", view: 0, fix: FieldIndex.empty(), fix_for: 0, fq: "", fmask: 0, fpct: 0, fsel: "", fval: "", ijob: index_idle(), ion: false, tjob: table_idle(), ov_delim: 0u8, ov_enc: 0u8, ton: false, tsched: false, gen: 0, ljob: load_idle(), lon: false, qon: false, qpid: 0, qout: "", dark: false, cfg: Settings.empty(), cfg_path: "", menu_on: false, menu_q: "", menu_sel: 0, rs_base: 0.0, settings_on: false, tpoll: false }
     provide { std.sys.Host } { let _ = build_db(app.table, app.cache) }
     app.db_for = 1
     provide { std.sys.Host } { run_sql(mut app) }
@@ -145,7 +145,7 @@ test "fields view draws one frame" {
     let es = provide { std.sys.Host } { scan("/tmp/vein-test-fields-ui") }
     let t = provide { std.sys.Host } { load_table(es[0]) }
     let ix = provide { std.sys.Host } { build_index(es[0]) }
-    let app = App { root: "/tmp/vein-test-fields-ui", entries: es, sel: 0, table: t, has_table: true, sql: "", db_for: 0, res: Res.empty(), show_res: false, cache: "/tmp/vein-test-cache-f.db", view: 1, fix: ix, fix_for: 1, fq: "user", fmask: 0, fpct: 0, fsel: "user.email", fval: "a", ijob: index_idle(), ion: false, tjob: table_idle(), ton: false, tsched: false, gen: 0, ljob: load_idle(), lon: false, qon: false, qpid: 0, qout: "", dark: false, cfg: Settings.empty(), cfg_path: "", menu_on: false, menu_q: "", menu_sel: 0, rs_base: 0.0, settings_on: false, tpoll: false }
+    let app = App { root: "/tmp/vein-test-fields-ui", entries: es, sel: 0, table: t, has_table: true, sql: "", db_for: 0, res: Res.empty(), show_res: false, cache: "/tmp/vein-test-cache-f.db", view: 1, fix: ix, fix_for: 1, fq: "user", fmask: 0, fpct: 0, fsel: "user.email", fval: "a", ijob: index_idle(), ion: false, tjob: table_idle(), ov_delim: 0u8, ov_enc: 0u8, ton: false, tsched: false, gen: 0, ljob: load_idle(), lon: false, qon: false, qpid: 0, qout: "", dark: false, cfg: Settings.empty(), cfg_path: "", menu_on: false, menu_q: "", menu_sel: 0, rs_base: 0.0, settings_on: false, tpoll: false }
     let w = ui.Scene.open<Msg>(64, 1100.0, 700.0)
     let sh = ui.FakeShell {}
     let _ = w.step_with(app, mut sh, ui.OutlineText {}, draw)
@@ -177,7 +177,7 @@ test "json field query runs through SQL" {
     let _ = provide { std.sys.Host } { try { std.sys.write_text("${root}/f.jsonl", body)? } catch { std.sys.IoError { .. } => () } }
     let es = provide { std.sys.Host } { scan(root) }
     let t = provide { std.sys.Host } { load_table(es[0]) }
-    let app = App { root, entries: es, sel: 0, table: t, has_table: true, sql: field_sql("user.email", 2u8, "b@"), db_for: 0, res: Res.empty(), show_res: false, cache: "/tmp/vein-test-cache-fsql.db", view: 0, fix: FieldIndex.empty(), fix_for: 0, fq: "", fmask: 0, fpct: 0, fsel: "", fval: "", ijob: index_idle(), ion: false, tjob: table_idle(), ton: false, tsched: false, gen: 0, ljob: load_idle(), lon: false, qon: false, qpid: 0, qout: "", dark: false, cfg: Settings.empty(), cfg_path: "", menu_on: false, menu_q: "", menu_sel: 0, rs_base: 0.0, settings_on: false, tpoll: false }
+    let app = App { root, entries: es, sel: 0, table: t, has_table: true, sql: field_sql("user.email", 2u8, "b@"), db_for: 0, res: Res.empty(), show_res: false, cache: "/tmp/vein-test-cache-fsql.db", view: 0, fix: FieldIndex.empty(), fix_for: 0, fq: "", fmask: 0, fpct: 0, fsel: "", fval: "", ijob: index_idle(), ion: false, tjob: table_idle(), ov_delim: 0u8, ov_enc: 0u8, ton: false, tsched: false, gen: 0, ljob: load_idle(), lon: false, qon: false, qpid: 0, qout: "", dark: false, cfg: Settings.empty(), cfg_path: "", menu_on: false, menu_q: "", menu_sel: 0, rs_base: 0.0, settings_on: false, tpoll: false }
     provide { std.sys.Host } { let _ = build_db(app.table, app.cache) }
     app.db_for = 1
     provide { std.sys.Host } { run_sql(mut app) }
@@ -198,7 +198,7 @@ test "nested array levels and range filters run through SQL" {
     let _ = provide { std.sys.Host } { try { std.sys.write_text("${root}/f.jsonl", body)? } catch { std.sys.IoError { .. } => () } }
     let es = provide { std.sys.Host } { scan(root) }
     let t = provide { std.sys.Host } { load_table(es[0]) }
-    let app = App { root, entries: es, sel: 0, table: t, has_table: true, sql: "", db_for: 0, res: Res.empty(), show_res: false, cache: "/tmp/vein-test-cache-fsql2.db", view: 0, fix: FieldIndex.empty(), fix_for: 0, fq: "", fmask: 0, fpct: 0, fsel: "", fval: "", ijob: index_idle(), ion: false, tjob: table_idle(), ton: false, tsched: false, gen: 0, ljob: load_idle(), lon: false, qon: false, qpid: 0, qout: "", dark: false, cfg: Settings.empty(), cfg_path: "", menu_on: false, menu_q: "", menu_sel: 0, rs_base: 0.0, settings_on: false, tpoll: false }
+    let app = App { root, entries: es, sel: 0, table: t, has_table: true, sql: "", db_for: 0, res: Res.empty(), show_res: false, cache: "/tmp/vein-test-cache-fsql2.db", view: 0, fix: FieldIndex.empty(), fix_for: 0, fq: "", fmask: 0, fpct: 0, fsel: "", fval: "", ijob: index_idle(), ion: false, tjob: table_idle(), ov_delim: 0u8, ov_enc: 0u8, ton: false, tsched: false, gen: 0, ljob: load_idle(), lon: false, qon: false, qpid: 0, qout: "", dark: false, cfg: Settings.empty(), cfg_path: "", menu_on: false, menu_q: "", menu_sel: 0, rs_base: 0.0, settings_on: false, tpoll: false }
     provide { std.sys.Host } { let _ = build_db(app.table, app.cache) }
     app.db_for = 1
     // two array levels: three parts in all
@@ -349,7 +349,7 @@ test "dark theme builds a frame and has its own colors" {
     let root = provide { std.sys.Host } { make_demo() }
     let es = provide { std.sys.Host } { scan(root) }
     let t = provide { std.sys.Host } { load_table(es[0]) }
-    let app = App { root, entries: es, sel: 0, table: t, has_table: true, sql: "", db_for: 0, res: Res.empty(), show_res: false, cache: "/tmp/vein-test-cache-dark.db", view: 0, fix: FieldIndex.empty(), fix_for: 0, fq: "", fmask: 0, fpct: 0, fsel: "", fval: "", ijob: index_idle(), ion: false, tjob: table_idle(), ton: false, tsched: false, gen: 0, ljob: load_idle(), lon: false, qon: false, qpid: 0, qout: "", dark: true, cfg: Settings.empty(), cfg_path: "", menu_on: false, menu_q: "", menu_sel: 0, rs_base: 0.0, settings_on: false, tpoll: false }
+    let app = App { root, entries: es, sel: 0, table: t, has_table: true, sql: "", db_for: 0, res: Res.empty(), show_res: false, cache: "/tmp/vein-test-cache-dark.db", view: 0, fix: FieldIndex.empty(), fix_for: 0, fq: "", fmask: 0, fpct: 0, fsel: "", fval: "", ijob: index_idle(), ion: false, tjob: table_idle(), ov_delim: 0u8, ov_enc: 0u8, ton: false, tsched: false, gen: 0, ljob: load_idle(), lon: false, qon: false, qpid: 0, qout: "", dark: true, cfg: Settings.empty(), cfg_path: "", menu_on: false, menu_q: "", menu_sel: 0, rs_base: 0.0, settings_on: false, tpoll: false }
     let w = ui.Scene.open<Msg>(64, 1100.0, 700.0)
     let sh = ui.FakeShell {}
     let _ = w.step_with(app, mut sh, ui.OutlineText {}, draw)
@@ -369,7 +369,7 @@ test "command palette filters items and draws a frame" {
     let op = pal_filter(items.clone(), "open a.csv")
     assert op.len() == 1
     assert items[op[0]].msg == Msg.Open { ix: 0 }
-    let app = App { root, entries: es, sel: 0, table: t, has_table: true, sql: "", db_for: 0, res: Res.empty(), show_res: false, cache: "/tmp/vein-test-cache-menu.db", view: 0, fix: FieldIndex.empty(), fix_for: 0, fq: "", fmask: 0, fpct: 0, fsel: "", fval: "", ijob: index_idle(), ion: false, tjob: table_idle(), ton: false, tsched: false, gen: 0, ljob: load_idle(), lon: false, qon: false, qpid: 0, qout: "", dark: false, cfg: Settings.empty(), cfg_path: "", menu_on: true, menu_q: "o", menu_sel: 0, rs_base: 0.0, settings_on: false, tpoll: false }
+    let app = App { root, entries: es, sel: 0, table: t, has_table: true, sql: "", db_for: 0, res: Res.empty(), show_res: false, cache: "/tmp/vein-test-cache-menu.db", view: 0, fix: FieldIndex.empty(), fix_for: 0, fq: "", fmask: 0, fpct: 0, fsel: "", fval: "", ijob: index_idle(), ion: false, tjob: table_idle(), ov_delim: 0u8, ov_enc: 0u8, ton: false, tsched: false, gen: 0, ljob: load_idle(), lon: false, qon: false, qpid: 0, qout: "", dark: false, cfg: Settings.empty(), cfg_path: "", menu_on: true, menu_q: "o", menu_sel: 0, rs_base: 0.0, settings_on: false, tpoll: false }
     let w = ui.Scene.open<Msg>(64, 1100.0, 700.0)
     let sh = ui.FakeShell {}
     let _ = w.step_with(app, mut sh, ui.OutlineText {}, draw)
@@ -402,7 +402,7 @@ test "dragging a column grip changes its width within limits" {
     let root = provide { std.sys.Host } { make_demo() }
     let es = provide { std.sys.Host } { scan(root) }
     let t = provide { std.sys.Host } { load_table(es[0]) }
-    let app = App { root, entries: es, sel: 0, table: t, has_table: true, sql: "", db_for: 0, res: Res.empty(), show_res: false, cache: "/tmp/vein-test-cache-drag.db", view: 0, fix: FieldIndex.empty(), fix_for: 0, fq: "", fmask: 0, fpct: 0, fsel: "", fval: "", ijob: index_idle(), ion: false, tjob: table_idle(), ton: false, tsched: false, gen: 0, ljob: load_idle(), lon: false, qon: false, qpid: 0, qout: "", dark: false, cfg: Settings.empty(), cfg_path: "", menu_on: false, menu_q: "", menu_sel: 0, rs_base: 0.0, settings_on: false, tpoll: false }
+    let app = App { root, entries: es, sel: 0, table: t, has_table: true, sql: "", db_for: 0, res: Res.empty(), show_res: false, cache: "/tmp/vein-test-cache-drag.db", view: 0, fix: FieldIndex.empty(), fix_for: 0, fq: "", fmask: 0, fpct: 0, fsel: "", fval: "", ijob: index_idle(), ion: false, tjob: table_idle(), ov_delim: 0u8, ov_enc: 0u8, ton: false, tsched: false, gen: 0, ljob: load_idle(), lon: false, qon: false, qpid: 0, qout: "", dark: false, cfg: Settings.empty(), cfg_path: "", menu_on: false, menu_q: "", menu_sel: 0, rs_base: 0.0, settings_on: false, tpoll: false }
     let w0 = app.table.widths[1]
     apply_drag(mut app, false, 1, 0u8, 0.0)
     apply_drag(mut app, false, 1, 1u8, 50.0)
@@ -426,7 +426,7 @@ test "keyboard paging scrolls the table and the result list" {
     let _ = provide { std.sys.Host } { try { std.sys.write_text("${root}/big.csv", body)? } catch { std.sys.IoError { .. } => () } }
     let es = provide { std.sys.Host } { scan(root) }
     let t = provide { std.sys.Host } { load_table(es[0]) }
-    let app = App { root, entries: es, sel: 0, table: t, has_table: true, sql: "", db_for: 0, res: Res.empty(), show_res: false, cache: "/tmp/vein-test-cache-keys.db", view: 0, fix: FieldIndex.empty(), fix_for: 0, fq: "", fmask: 0, fpct: 0, fsel: "", fval: "", ijob: index_idle(), ion: false, tjob: table_idle(), ton: false, tsched: false, gen: 0, ljob: load_idle(), lon: false, qon: false, qpid: 0, qout: "", dark: false, cfg: Settings.empty(), cfg_path: "", menu_on: false, menu_q: "", menu_sel: 0, rs_base: 0.0, settings_on: false, tpoll: false }
+    let app = App { root, entries: es, sel: 0, table: t, has_table: true, sql: "", db_for: 0, res: Res.empty(), show_res: false, cache: "/tmp/vein-test-cache-keys.db", view: 0, fix: FieldIndex.empty(), fix_for: 0, fq: "", fmask: 0, fpct: 0, fsel: "", fval: "", ijob: index_idle(), ion: false, tjob: table_idle(), ov_delim: 0u8, ov_enc: 0u8, ton: false, tsched: false, gen: 0, ljob: load_idle(), lon: false, qon: false, qpid: 0, qout: "", dark: false, cfg: Settings.empty(), cfg_path: "", menu_on: false, menu_q: "", menu_sel: 0, rs_base: 0.0, settings_on: false, tpoll: false }
     let top: u64 = 0
     let w = ui.Scene.open<Msg>(64, 1100.0, 700.0)
     let sh = ui.FakeShell {}
@@ -476,7 +476,7 @@ test "settings round-trip, skip damaged lines, and apply saved widths" {
     settings_put(mut c2, es[0].path.clone(), "111,222,333")
     settings_put(mut c2, es[1].path.clone(), "9,9,9,9,9")
     let t = provide { std.sys.Host } { load_table(es[0]) }
-    let app = App { root, entries: es, sel: 0, table: t, has_table: true, sql: "", db_for: 0, res: Res.empty(), show_res: false, cache: "/tmp/vein-test-cache-cfg.db", view: 0, fix: FieldIndex.empty(), fix_for: 0, fq: "", fmask: 0, fpct: 0, fsel: "", fval: "", ijob: index_idle(), ion: false, tjob: table_idle(), ton: false, tsched: false, gen: 0, ljob: load_idle(), lon: false, qon: false, qpid: 0, qout: "", dark: false, cfg: c2, cfg_path: "", menu_on: false, menu_q: "", menu_sel: 0, rs_base: 0.0, settings_on: false, tpoll: false }
+    let app = App { root, entries: es, sel: 0, table: t, has_table: true, sql: "", db_for: 0, res: Res.empty(), show_res: false, cache: "/tmp/vein-test-cache-cfg.db", view: 0, fix: FieldIndex.empty(), fix_for: 0, fq: "", fmask: 0, fpct: 0, fsel: "", fval: "", ijob: index_idle(), ion: false, tjob: table_idle(), ov_delim: 0u8, ov_enc: 0u8, ton: false, tsched: false, gen: 0, ljob: load_idle(), lon: false, qon: false, qpid: 0, qout: "", dark: false, cfg: c2, cfg_path: "", menu_on: false, menu_q: "", menu_sel: 0, rs_base: 0.0, settings_on: false, tpoll: false }
     provide { std.sys.Host } { open_entry(mut app, 0) }
     assert app.table.widths.len() == 3 && app.table.widths[1] == 222.0
     provide { std.sys.Host } { open_entry(mut app, 1) }
@@ -578,7 +578,7 @@ test "fit column: content width, clamped, table and result, saved" {
     let es = provide { std.sys.Host } { scan(root) }
     let t = provide { std.sys.Host } { load_table(es[0]) }
     let cp = "/tmp/vein-test-fit/settings.txt"
-    let app = App { root, entries: es, sel: 0, table: t, has_table: true, sql: "", db_for: 0, res: Res.empty(), show_res: false, cache: "/tmp/vein-test-cache-fit.db", view: 0, fix: FieldIndex.empty(), fix_for: 0, fq: "", fmask: 0, fpct: 0, fsel: "", fval: "", ijob: index_idle(), ion: false, tjob: table_idle(), ton: false, tsched: false, gen: 0, ljob: load_idle(), lon: false, qon: false, qpid: 0, qout: "", dark: false, cfg: Settings.empty(), cfg_path: cp.clone(), menu_on: false, menu_q: "", menu_sel: 0, rs_base: 0.0, settings_on: false, tpoll: false }
+    let app = App { root, entries: es, sel: 0, table: t, has_table: true, sql: "", db_for: 0, res: Res.empty(), show_res: false, cache: "/tmp/vein-test-cache-fit.db", view: 0, fix: FieldIndex.empty(), fix_for: 0, fq: "", fmask: 0, fpct: 0, fsel: "", fval: "", ijob: index_idle(), ion: false, tjob: table_idle(), ov_delim: 0u8, ov_enc: 0u8, ton: false, tsched: false, gen: 0, ljob: load_idle(), lon: false, qon: false, qpid: 0, qout: "", dark: false, cfg: Settings.empty(), cfg_path: cp.clone(), menu_on: false, menu_q: "", menu_sel: 0, rs_base: 0.0, settings_on: false, tpoll: false }
     assert fit_clamp(0) == 40.0
     assert fit_clamp(4) == 50.0
     assert fit_clamp(100000) == 1200.0
@@ -654,7 +654,7 @@ test "settings page: reset clears saved widths, file and open table; palette ite
     settings_put(mut cfg, es[0].path.clone(), "300,300,300")
     settings_put(mut cfg, "/other.csv", "50")
     provide { std.sys.Host } { settings_save(cp, cfg.clone()) }
-    let app = App { root, entries: es.clone(), sel: 0, table: t, has_table: true, sql: "", db_for: 0, res: Res.empty(), show_res: false, cache: "/tmp/vein-test-cache-reset.db", view: 0, fix: FieldIndex.empty(), fix_for: 0, fq: "", fmask: 0, fpct: 0, fsel: "", fval: "", ijob: index_idle(), ion: false, tjob: table_idle(), ton: false, tsched: false, gen: 0, ljob: load_idle(), lon: false, qon: false, qpid: 0, qout: "", dark: true, cfg: cfg, cfg_path: cp.clone(), menu_on: false, menu_q: "", menu_sel: 0, rs_base: 0.0, settings_on: true, tpoll: false }
+    let app = App { root, entries: es.clone(), sel: 0, table: t, has_table: true, sql: "", db_for: 0, res: Res.empty(), show_res: false, cache: "/tmp/vein-test-cache-reset.db", view: 0, fix: FieldIndex.empty(), fix_for: 0, fq: "", fmask: 0, fpct: 0, fsel: "", fval: "", ijob: index_idle(), ion: false, tjob: table_idle(), ov_delim: 0u8, ov_enc: 0u8, ton: false, tsched: false, gen: 0, ljob: load_idle(), lon: false, qon: false, qpid: 0, qout: "", dark: true, cfg: cfg, cfg_path: cp.clone(), menu_on: false, menu_q: "", menu_sel: 0, rs_base: 0.0, settings_on: true, tpoll: false }
     app.table.widths[1] = 999.0
     let w = ui.Scene.open<Msg>(64, 1100.0, 700.0)
     let sh = ui.FakeShell {}
@@ -815,4 +815,61 @@ test "stale cache sweep removes files of dead windows only" {
     assert kept
     assert cache_path_for("/tmp", 42) == "/tmp/vein-cache-42.db"
     provide { std.sys.Host } { qj_cache_clean(live.clone()); let _ = try { std.sys.Fs.remove(other.clone())? } catch { _ => () } }
+}
+
+priv fn utf16_bytes(s: str, big: bool, bom: bool) -> Vec<u8> {
+    let out: Vec<u8> = Vec.new()
+    let units: Vec<u64> = Vec.new()
+    if bom { units.push(65279) }
+    for i in 0..s.len() { units.push(s.byte(i).to_u64()) }
+    // U+1F600 as a surrogate pair, appended by hand
+    units.push(55357); units.push(56832)
+    for u in units {
+        let hi = (u / 256).to_u8()
+        let lo = (u % 256).to_u8()
+        if big { out.push(hi); out.push(lo) } else { out.push(lo); out.push(hi) }
+    }
+    out
+}
+
+test "csv overrides: UTF-16 from a byte order mark or by choice, and a chosen delimiter" {
+    let root = "/tmp/vein-test-overrides"
+    let _ = provide { std.sys.Host } { try { std.sys.Fs.create_dir(root)? } catch { std.sys.IoError { .. } => () } }
+    let le = utf16_bytes("a;b\n1;2\n", false, true)
+    let be = utf16_bytes("a;b\n1;2\n", true, false)
+    let _ = provide { std.sys.Host } { try { std.sys.Fs.write("${root}/le.csv", le)? } catch { std.sys.IoError { .. } => () } }
+    let _ = provide { std.sys.Host } { try { std.sys.Fs.write("${root}/be.csv", be)? } catch { std.sys.IoError { .. } => () } }
+    let _ = provide { std.sys.Host } { try { std.sys.write_text("${root}/semi.csv", "id;name\n1;pen\n2;ink\n")? } catch { std.sys.IoError { .. } => () } }
+    let es = provide { std.sys.Host } { scan(root) }
+    assert es.len() == 3
+    // be.csv: no byte order mark, so it needs the choice
+    let jb = provide { std.sys.Host } { table_begin_over(es[0].clone(), 0u8, 4u8) }
+    while !jb.done { provide { std.sys.Host } { table_step(mut jb) } }
+    let tb = table_finish(mut jb)
+    assert tb.names.len() == 2 && tb.names[0] == "a" && tb.names[1] == "b"
+    assert tb.cell(0, 1) == "2"
+    // 8 ASCII bytes plus the surrogate pair as one 4-byte character
+    assert tb.data.len() == 12
+    // le.csv: detected from its byte order mark
+    let tl = provide { std.sys.Host } { load_table(es[1].clone()) }
+    assert tl.names.len() == 2 && tl.cell(0, 0) == "1"
+    assert tl.note.contains("little-endian")
+    // semi.csv: chosen comma gives one column, chosen semicolon two, detect two
+    let one = provide { std.sys.Host } { table_begin_over(es[2].clone(), 44u8, 0u8) }
+    while !one.done { provide { std.sys.Host } { table_step(mut one) } }
+    let t1 = table_finish(mut one)
+    assert t1.names.len() == 1 && t1.note.contains("comma")
+    let auto = provide { std.sys.Host } { load_table(es[2].clone()) }
+    assert auto.names.len() == 2 && auto.cell(1, 1) == "ink"
+    // forcing Latin-1 on plain ASCII changes nothing but the note
+    let l1 = provide { std.sys.Host } { table_begin_over(es[2].clone(), 0u8, 2u8) }
+    while !l1.done { provide { std.sys.Host } { table_step(mut l1) } }
+    let tl1 = table_finish(mut l1)
+    assert tl1.cell(0, 1) == "pen" && tl1.note.contains("Latin-1")
+    // the converter alone: surrogate pair U+1F600 is the four bytes F0 9F 98 80
+    let px = utf16_bytes("", false, false)
+    let u8 = csv_utf16_to_utf8(px.view_of(), false)
+    assert u8.len() == 4 && u8[0] == 240u8 && u8[1] == 159u8 && u8[2] == 152u8 && u8[3] == 128u8
+    // palette lists the CSV commands
+    assert pal_csv_items().len() == 10
 }

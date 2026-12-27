@@ -232,6 +232,8 @@ pub struct TableJob {
     phase: u8,
     chunk: u64,
     lim: u64,
+    ov_delim: u8,
+    ov_enc: u8,
     done: bool,
     failed: bool,
     t0: u64,
@@ -242,7 +244,7 @@ pub const TB_SCAN: u64 = 4194304
 
 pub fn table_idle() -> TableJob {
     let e = Entry { path: "", name: "", size: 0, kind: 0 }
-    TableJob { entry: e, buf: std.bytes.Bytes.new(), t: Table.empty(), starts: Vec.new(), off: 0, scan: 0, inq: false, phase: 3, chunk: TB_CHUNK, lim: TB_SCAN, done: true, failed: false, t0: 0 }
+    TableJob { entry: e, buf: std.bytes.Bytes.new(), t: Table.empty(), starts: Vec.new(), off: 0, scan: 0, inq: false, phase: 3, chunk: TB_CHUNK, lim: TB_SCAN, ov_delim: 0u8, ov_enc: 0u8, done: true, failed: false, t0: 0 }
 }
 
 /// Start a load with explicit slice sizes (tests use tiny ones to cross many slice borders).
@@ -263,6 +265,23 @@ pub fn table_begin_with(e: Entry, chunk: u64, lim: u64) -> TableJob needs { std.
 
 pub fn table_begin(e: Entry) -> TableJob needs { std.sys.Clock } { table_begin_with(e, TB_CHUNK, TB_SCAN) }
 
+/// Start a load with a chosen delimiter (0 = detect, else the byte) and encoding
+/// (0 = detect, 1 UTF-8, 2 Latin-1, 3 UTF-16 little-endian, 4 UTF-16 big-endian).
+pub fn table_begin_over(e: Entry, delim: u8, enc: u8) -> TableJob needs { std.sys.Clock } {
+    let j = table_begin(e)
+    j.ov_delim = delim
+    j.ov_enc = enc
+    j
+}
+
+pub fn delim_name(b: u8) -> str {
+    if b == 44u8 { "comma" } else if b == 59u8 { "semicolon" } else if b == 9u8 { "tab" } else if b == 124u8 { "pipe" } else { "custom" }
+}
+
+pub fn enc_name(e: u8) -> str {
+    if e == 1u8 { "UTF-8" } else if e == 2u8 { "Latin-1" } else if e == 3u8 { "UTF-16 little-endian" } else if e == 4u8 { "UTF-16 big-endian" } else { "detected" }
+}
+
 /// How far along the load is, 0..99.
 pub fn table_pct(j: TableJob) -> u64 {
     if j.entry.size == 0 { return 0 }
@@ -270,6 +289,32 @@ pub fn table_pct(j: TableJob) -> u64 {
         else if j.phase == 1 { 60 }
         else { 60 + j.scan * 40 / (j.buf.len() + 1) }
     if p > 99 { 99 } else { p }
+}
+
+// UTF-16 bytes to UTF-8 (a leading byte order mark is dropped; a broken pair becomes U+FFFD).
+pub fn csv_utf16_to_utf8(d: [u8], big: bool) -> Vec<u8> {
+    let out: Vec<u8> = Vec.with_capacity(d.len())
+    let n = d.len() / 2
+    let i: u64 = 0
+    while i < n {
+        let a = d[i * 2].to_u64()
+        let b = d[i * 2 + 1].to_u64()
+        let u: u64 = if big { a * 256 + b } else { b * 256 + a }
+        i = i + 1
+        if u == 65279 && i == 1 { continue }
+        let cp: u64 = u
+        if u >= 55296 && u < 56320 && i < n {
+            let a2 = d[i * 2].to_u64()
+            let b2 = d[i * 2 + 1].to_u64()
+            let u2: u64 = if big { a2 * 256 + b2 } else { b2 * 256 + a2 }
+            if u2 >= 56320 && u2 < 57344 { cp = 65536 + (u - 55296) * 1024 + (u2 - 56320); i = i + 1 } else { cp = 65533 }
+        } else if u >= 55296 && u < 57344 { cp = 65533 }
+        if cp < 128 { out.push(cp.to_u8()) }
+        else if cp < 2048 { out.push((192 + cp / 64).to_u8()); out.push((128 + cp % 64).to_u8()) }
+        else if cp < 65536 { out.push((224 + cp / 4096).to_u8()); out.push((128 + (cp / 64) % 64).to_u8()); out.push((128 + cp % 64).to_u8()) }
+        else { out.push((240 + cp / 262144).to_u8()); out.push((128 + (cp / 4096) % 64).to_u8()); out.push((128 + (cp / 64) % 64).to_u8()); out.push((128 + cp % 64).to_u8()) }
+    }
+    out
 }
 
 priv fn tb_read(mut j: TableJob) needs { std.sys.Fs } fails { std.sys.IoError } {
@@ -286,9 +331,18 @@ priv fn tb_convert(mut j: TableJob) {
     j.buf = std.bytes.Bytes.new()
     if j.entry.kind == K_JSON { data = json_lines(data.view_of()) }
     let tabular = j.entry.kind == K_CSV || j.entry.kind == K_TSV
-    if tabular && !csv_is_utf8(data.view_of()) {
-        data = csv_latin1_to_utf8(data.view_of())
-        j.t.note = "Not UTF-8: read as Latin-1."
+    if tabular {
+        let enc = j.ov_enc
+        if enc == 0u8 && data.len() >= 2 {
+            if data[0] == 255u8 && data[1] == 254u8 { enc = 3u8 } else if data[0] == 254u8 && data[1] == 255u8 { enc = 4u8 }
+        }
+        if enc == 3u8 || enc == 4u8 {
+            data = csv_utf16_to_utf8(data.view_of(), enc == 4u8)
+            j.t.note = "Read as ${enc_name(enc)}${if j.ov_enc == 0u8 { " (from its byte order mark)" } else { " (chosen)" }}."
+        } else if enc == 2u8 || (enc == 0u8 && !csv_is_utf8(data.view_of())) {
+            data = csv_latin1_to_utf8(data.view_of())
+            j.t.note = if enc == 2u8 { "Read as Latin-1 (chosen)." } else { "Not UTF-8: read as Latin-1." }
+        } else if enc == 1u8 { j.t.note = "Read as UTF-8 (chosen)." }
     }
     j.t.data = data
     j.scan = 0
@@ -349,7 +403,10 @@ pub fn table_finish(mut j: TableJob) -> Table {
     // a byte order mark at the start is not part of the first name
     let bom: u64 = if d.len() >= 3 && d[0] == 239u8 && d[1] == 187u8 && d[2] == 191u8 { 3 } else { 0 }
     if bom > 0 && all.len() > 0 { all[0] = bom }
-    if e.kind == K_CSV && all.len() > 0 {
+    if j.ov_delim != 0u8 {
+        t.delim = j.ov_delim
+        t.note = "${t.note}${if t.note.len() > 0 { " " } else { "" }}Delimiter: ${delim_name(j.ov_delim)} (chosen)."
+    } else if e.kind == K_CSV && all.len() > 0 {
         let he0 = if all.len() > 1 { all[1] - 1 } else { d.len() }
         t.delim = csv_sniff(d, all[0], he0)
     }
