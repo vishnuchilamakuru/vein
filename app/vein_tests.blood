@@ -240,3 +240,35 @@ test "sql load job runs in slices" {
     assert j.done && !j.failed
     assert load_pct(j) == 100
 }
+
+priv fn push_str_bytes(mut v: Vec<u8>, s: str) {
+    let i: u64 = 0
+    while i < s.len() { v.push(s.byte(i)); i = i + 1 }
+}
+
+test "csv robustness: BOM, semicolons, ragged rows, Latin-1" {
+    let root = "/tmp/vein-test-robust"
+    let _ = provide { std.sys.Host } { try { std.sys.Fs.create_dir(root)? } catch { std.sys.IoError { .. } => () } }
+    // BOM + semicolons + a short row and a long row
+    let bom: Vec<u8> = Vec.new()
+    bom.push(239u8); bom.push(187u8); bom.push(191u8)
+    push_str_bytes(mut bom, "id;name;qty\n1;pen;3\n2;ink\n3;pad;7;extra\n")
+    let _ = provide { std.sys.Host } { try { std.sys.Fs.write("${root}/a.csv", bom)? } catch { std.sys.IoError { .. } => () } }
+    // Latin-1: "caf\xe9"
+    let lat: Vec<u8> = Vec.new()
+    push_str_bytes(mut lat, "name,city\nx,caf")
+    lat.push(233u8)
+    lat.push(10u8)
+    let _ = provide { std.sys.Host } { try { std.sys.Fs.write("${root}/b.csv", lat)? } catch { std.sys.IoError { .. } => () } }
+    let es = provide { std.sys.Host } { scan(root) }
+    let a = provide { std.sys.Host } { load_table(es[0]) }
+    assert a.names.len() == 3
+    assert a.names[0] == "id"
+    assert a.rows() == 3
+    assert a.cell(0, 1) == "pen"
+    assert a.cell(1, 2) == ""
+    assert a.cell(2, 2) == "7"
+    let b = provide { std.sys.Host } { load_table(es[1]) }
+    assert b.cell(0, 1) == "café"
+    assert b.note.len() > 0
+}

@@ -17,6 +17,7 @@ pub struct Table {
     list: ui.VList,
     load_ms: u64,
     error: str,
+    note: str,
 }
 
 pub fn Table.empty() -> Table {
@@ -24,7 +25,7 @@ pub fn Table.empty() -> Table {
     let hd: Vec<bool> = Vec.new()
     Table {
         data: Vec.new(), starts: Vec.new(), names: Vec.new(), widths: Vec.new(), delim: 0u8, quoted: false,
-        list: ui.VList.from(16, 8, hs, hd, 600.0, 200.0), load_ms: 0, error: "",
+        list: ui.VList.from(16, 8, hs, hd, 600.0, 200.0), load_ms: 0, error: "", note: "",
     }
 }
 
@@ -42,6 +43,7 @@ priv fn plain_field(d: [u8], start: u64, end: u64, col: u64, delim: u8) -> str {
     let c: u64 = 0
     while c < col {
         a = d.find_byte(a, end, delim) + 1
+        if a > end { return "" }
         c = c + 1
     }
     let e = d.find_byte(a, end, delim)
@@ -117,6 +119,60 @@ priv fn line_starts(d: [u8], quoted: bool) -> Vec<u64> {
     out
 }
 
+
+// True when the first 4 MiB are valid UTF-8 (a cut multi-byte character at the end is fine).
+priv fn csv_is_utf8(d: [u8]) -> bool {
+    let n = if d.len() > 4194304 { 4194304 } else { d.len() }
+    let i: u64 = 0
+    while i < n {
+        let b = d[i]
+        if b < 128u8 { i = i + 1; continue }
+        let need: u64 = 0
+        if b >= 240u8 && b < 248u8 { need = 3 }
+        else if b >= 224u8 && b < 240u8 { need = 2 }
+        else if b >= 194u8 && b < 224u8 { need = 1 }
+        else { return false }
+        if i + need >= n { return n < d.len() }
+        let k: u64 = 1
+        while k <= need {
+            if d[i + k] & 192u8 != 128u8 { return false }
+            k = k + 1
+        }
+        i = i + need + 1
+    }
+    true
+}
+
+// Latin-1 bytes to UTF-8.
+priv fn csv_latin1_to_utf8(d: [u8]) -> Vec<u8> {
+    let out: Vec<u8> = Vec.with_capacity(d.len() + d.len() / 8)
+    for i in 0..d.len() {
+        let b = d[i]
+        if b < 128u8 { out.push(b) } else {
+            out.push(192u8 | (b >> 6))
+            out.push(128u8 | (b & 63u8))
+        }
+    }
+    out
+}
+
+// Pick the delimiter of a CSV header line: the one of , ; tab | that occurs most outside quotes.
+priv fn csv_sniff(d: [u8], hs: u64, he: u64) -> u8 {
+    let cands: [u8; 4] = [44u8, 59u8, 9u8, 124u8]
+    let best: u8 = 44u8
+    let best_n: u64 = 0
+    for k in 0..4 {
+        let n: u64 = 0
+        let inq = false
+        for i in hs..he {
+            if d[i] == 34u8 { inq = !inq }
+            else if d[i] == cands[k] && !inq { n = n + 1 }
+        }
+        if n > best_n { best_n = n; best = cands[k] }
+    }
+    best
+}
+
 pub fn Table.cell(t: Table, r: u64, col: u64) -> str {
     if t.delim == 0u8 {
         if col == 0 { return plain_field(t.data.view_of(), t.starts[r], line_end(t, r), 0, 10u8) }
@@ -136,11 +192,22 @@ pub fn load_table(e: Entry) -> Table needs { std.sys.Fs } {
     let t0 = std.perf.now_ns()
     t.data = std.sys.Fs.read(e.path) ?? Vec.new()
     if e.kind == K_JSON { t.data = json_lines(t.data.view_of()) }
-    let d = t.data.view_of()
     let tabular = e.kind == K_CSV || e.kind == K_TSV
+    if tabular && !csv_is_utf8(t.data.view_of()) {
+        t.data = csv_latin1_to_utf8(t.data.view_of())
+        t.note = "Not UTF-8: read as Latin-1."
+    }
+    let d = t.data.view_of()
     t.delim = if e.kind == K_CSV { 44u8 } else if e.kind == K_TSV { 9u8 } else { 0u8 }
     t.quoted = e.kind == K_CSV
+    // a byte order mark at the start is not part of the first name
+    let bom: u64 = if d.len() >= 3 && d[0] == 239u8 && d[1] == 187u8 && d[2] == 191u8 { 3 } else { 0 }
     let all = line_starts(d, t.quoted)
+    if bom > 0 && all.len() > 0 { all[0] = bom }
+    if e.kind == K_CSV && all.len() > 0 {
+        let he0 = if all.len() > 1 { all[1] - 1 } else { d.len() }
+        t.delim = csv_sniff(d, all[0], he0)
+    }
     let first: u64 = 0
     if tabular && all.len() > 0 {
         let hs = all[0]

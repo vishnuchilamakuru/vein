@@ -258,7 +258,7 @@ priv fn draw(s: App, mut v: ui.View<Msg>) {
                     }
                 }
             } else {
-                v.text("info", "${s.entries[s.sel].name}: ${t.rows()} rows, ${t.names.len()} columns, loaded in ${t.load_ms} ms", st_muted)
+                v.text("info", "${s.entries[s.sel].name}: ${t.rows()} rows, ${t.names.len()} columns, loaded in ${t.load_ms} ms${if t.note.len() > 0 { ". " } else { "" }}${t.note}", st_muted)
                 v.row("hdr", ui.Box { h: .Fixed(ROW_H), align: .Center }) { mut v =>
                     for c in 0..t.names.len() {
                         v.col_ix(c, ui.Box { w: .Fixed(t.widths[c]) }) { mut v => v.text("t", t.names[c], st_head) }
