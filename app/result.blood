@@ -57,6 +57,12 @@ pub fn Res.from_rows(rs: bsqlite.RowSet, ms: u64) -> Res {
             }
         }
     }
+    res_finish(mut out, n, ncol, ms)
+    out
+}
+
+// Widths and the virtual list for a Res whose names and cells are already filled in.
+pub fn res_finish(mut out: Res, n: u64, ncol: u64, ms: u64) {
     out.nrows = n
     for c in 0..ncol {
         let mx = out.names[c].len()
@@ -74,5 +80,4 @@ pub fn Res.from_rows(rs: bsqlite.RowSet, ms: u64) -> Res {
     for _ in 0..n { hs.push(ui.engine.units(ROW_H)); hd.push(false) }
     out.list = ui.VList.from(n + 16, 8, hs, hd, 600.0, 200.0)
     out.ms = ms
-    out
 }

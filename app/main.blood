@@ -4,7 +4,7 @@ namespace vein
 // selected one in a virtual grid with a column header. Light theme. Usage: vein [file-or-folder]
 
 @derive(Eq, Show)
-pub enum Msg { SelField { ix: u64 }, SetFval { text: str }, FieldSql { mode: u8 }, ShowFields, ShowRows, SetFq { text: str }, ToggleType { bit: u8 }, SetPct { pct: u64 }, Open { ix: u64 }, Wheel { dy: f32 }, Page { dir: i64 }, Home, End, Quit, SetSql { text: str }, Run, Browse, IndexStep { gen: u64 }, LoadStep { gen: u64 }, CancelJob, ToggleTheme, OpenMenu, CloseMenu, SetMq { text: str }, MenuMove { d: i64 }, MenuRun, MenuPick { ix: u64 }, ColDrag { res: bool, c: u64, kind: u8, dx: f32 }, Step { dir: i64 } }
+pub enum Msg { SelField { ix: u64 }, SetFval { text: str }, FieldSql { mode: u8 }, ShowFields, ShowRows, SetFq { text: str }, ToggleType { bit: u8 }, SetPct { pct: u64 }, Open { ix: u64 }, Wheel { dy: f32 }, Page { dir: i64 }, Home, End, Quit, SetSql { text: str }, Run, Browse, IndexStep { gen: u64 }, LoadStep { gen: u64 }, CancelJob, ToggleTheme, OpenMenu, CloseMenu, SetMq { text: str }, MenuMove { d: i64 }, MenuRun, MenuPick { ix: u64 }, ColDrag { res: bool, c: u64, kind: u8, dx: f32 }, Step { dir: i64 }, QueryPoll { gen: u64 } }
 
 pub struct App {
     root: str,
@@ -30,6 +30,9 @@ pub struct App {
     gen: u64,
     ljob: LoadJob,
     lon: bool,
+    qon: bool,
+    qpid: u64,
+    qout: str,
     dark: bool,
     cfg: Settings,
     cfg_path: str,
@@ -59,18 +62,43 @@ priv fn run_sql(mut s: App) needs { std.sys.Fs, std.sys.Clock } {
     s.show_res = true
 }
 
+// Start the query in a child process so it can be cancelled; fall back to running it here.
+priv fn begin_query(mut s: App, mut cmds: ui.Cmds<Msg>) needs { std.sys.Fs, std.sys.Clock, std.sys.Env, std.sys.Process } {
+    let pid = qj_spawn(s.cache.clone(), s.sql.clone(), s.qout.clone())
+    match pid {
+        .Some(p) => {
+            s.qon = true
+            s.qpid = p
+            s.gen = s.gen + 1
+            cmds.after(std.time.Duration { ns: 30000000 }, Msg.QueryPoll { gen: s.gen })
+        },
+        .None => { run_sql(mut s) },
+    }
+}
+
+// Stop a running query child and forget it.
+priv fn stop_query(mut s: App) needs { std.sys.Fs, std.sys.Process } {
+    if !s.qon { return }
+    qj_kill(s.qpid)
+    qj_clean(s.qout.clone())
+    s.qon = false
+    s.qpid = 0
+}
+
 // Run the query now if the table is loaded; otherwise start loading it in slices.
-priv fn start_run(mut s: App, mut cmds: ui.Cmds<Msg>) needs { std.sys.Fs, std.sys.Clock } {
+priv fn start_run(mut s: App, mut cmds: ui.Cmds<Msg>) needs { std.sys.Fs, std.sys.Clock, std.sys.Env, std.sys.Process } {
     if !s.has_table || s.sql.len() == 0 || s.lon { return }
-    if s.db_for == s.sel + 1 { run_sql(mut s); return }
+    stop_query(mut s)
+    if s.db_for == s.sel + 1 { begin_query(mut s, mut cmds); return }
     s.gen = s.gen + 1
     s.ljob = load_begin(s.table)
     s.lon = true
     cmds.after(std.time.Duration { ns: 1000000 }, Msg.LoadStep { gen: s.gen })
 }
 
-priv fn open_entry(mut s: App, ix: u64) needs { std.sys.Fs } {
+priv fn open_entry(mut s: App, ix: u64) needs { std.sys.Fs, std.sys.Process } {
     if ix >= s.entries.len() { return }
+    stop_query(mut s)
     s.sel = ix
     s.db_for = 0
     s.show_res = false
@@ -330,6 +358,10 @@ priv fn draw(s: App, mut v: ui.View<Msg>) {
                         v.text("lp", "Loading ${load_pct(s.ljob)}%", st_muted)
                         chip(mut v, p, "lcancel", "Cancel", false, Msg.CancelJob)
                     }
+                    if s.qon {
+                        v.text("qp", "Running query...", st_muted)
+                        chip(mut v, p, "qcancel", "Cancel", false, Msg.CancelJob)
+                    }
                     if s.show_res {
                         v.col("back", ui.Box { style: st_item }) { mut v =>
                             v.on_click(Msg.Browse)
@@ -384,12 +416,15 @@ priv fn draw(s: App, mut v: ui.View<Msg>) {
     }
 }
 
-pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Clock } {
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Clock, std.sys.Process } {
+    if (std.sys.Env.arg(0) ?? "") == "--query" {
+        return qj_child(std.sys.Env.arg(1) ?? "", std.sys.Env.arg(2) ?? "", std.sys.Env.arg(3) ?? "")
+    }
     let root = std.sys.Env.arg(0) ?? "."
     let entries = scan(root)
     let cfg_path = settings_path()
     let cfg = settings_load(cfg_path.clone())
-    let app = App { root, entries, sel: 0, table: Table.empty(), has_table: false, sql: "", db_for: 0, res: Res.empty(), show_res: false, cache: CACHE_PATH, view: 0, fix: FieldIndex.empty(), fix_for: 0, fq: "", fmask: 0, fpct: 0, fsel: "", fval: "", ijob: index_idle(), ion: false, gen: 0, ljob: load_idle(), lon: false, dark: cfg.dark, cfg: cfg.clone(), cfg_path, menu_on: false, menu_q: "", menu_sel: 0, rs_base: 0.0 }
+    let app = App { root, entries, sel: 0, table: Table.empty(), has_table: false, sql: "", db_for: 0, res: Res.empty(), show_res: false, cache: CACHE_PATH, view: 0, fix: FieldIndex.empty(), fix_for: 0, fq: "", fmask: 0, fpct: 0, fsel: "", fval: "", ijob: index_idle(), ion: false, gen: 0, ljob: load_idle(), lon: false, qon: false, qpid: 0, qout: "${CACHE_PATH}.q.out", dark: cfg.dark, cfg: cfg.clone(), cfg_path, menu_on: false, menu_q: "", menu_sel: 0, rs_base: 0.0 }
     if app.entries.len() > 0 { open_entry(mut app, 0) }
     provide { ui.WindowHost } {
         ui.app.run("Vein", 1100.0, 700.0, app, draw, |mut s, move msg, mut cmds| {
@@ -445,7 +480,7 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Cloc
                         if s.ljob.done {
                             s.lon = false
                             if s.ljob.failed { s.res = Res.failed("Could not load this file into SQL."); s.show_res = true }
-                            else { s.db_for = s.sel + 1; run_sql(mut s) }
+                            else { s.db_for = s.sel + 1; begin_query(mut s, mut cmds) }
                         } else {
                             cmds.after(std.time.Duration { ns: 1000000 }, Msg.LoadStep { gen: s.gen })
                         }
@@ -473,7 +508,7 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Cloc
                     }
                 },
                 Msg.ToggleTheme => { s.dark = !s.dark; s.cfg.dark = s.dark; settings_save(s.cfg_path.clone(), s.cfg.clone()) },
-                Msg.CancelJob => { s.lon = false; s.ion = false; s.gen = s.gen + 1; s.view = 0 },
+                Msg.CancelJob => { stop_query(mut s); s.lon = false; s.ion = false; s.gen = s.gen + 1; s.view = 0 },
                 Msg.SetFq { text } => { s.fq = text },
                 Msg.ToggleType { bit } => { s.fmask = s.fmask ^ bit },
                 Msg.SetPct { pct } => { s.fpct = pct },
@@ -481,7 +516,19 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Cloc
                 Msg.Step { dir } => { scroll_active(mut s, dir.to_f32() * ROW_H * 3.0) },
                 Msg.Home => { jump_active(mut s, false) },
                 Msg.End => { jump_active(mut s, true) },
-                Msg.Quit => { cmds.quit() },
+                Msg.QueryPoll { gen } => {
+                    if s.qon && gen == s.gen {
+                        if qj_done(s.qout.clone()) {
+                            s.res = qj_take(s.qout.clone())
+                            s.qon = false
+                            s.qpid = 0
+                            s.show_res = true
+                        } else {
+                            cmds.after(std.time.Duration { ns: 30000000 }, Msg.QueryPoll { gen: s.gen })
+                        }
+                    }
+                },
+                Msg.Quit => { stop_query(mut s); cmds.quit() },
             }
         })
     }

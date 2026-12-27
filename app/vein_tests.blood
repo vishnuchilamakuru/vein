@@ -39,7 +39,7 @@ test "one frame of the UI builds with a table" {
     let root = provide { std.sys.Host } { make_demo() }
     let es = provide { std.sys.Host } { scan(root) }
     let t = provide { std.sys.Host } { load_table(es[0]) }
-    let app = App { root, entries: es, sel: 0, table: t, has_table: true, sql: "", db_for: 0, res: Res.empty(), show_res: false, cache: "/tmp/vein-test-cache-ui.db", view: 0, fix: FieldIndex.empty(), fix_for: 0, fq: "", fmask: 0, fpct: 0, fsel: "", fval: "", ijob: index_idle(), ion: false, gen: 0, ljob: load_idle(), lon: false, dark: false, cfg: Settings.empty(), cfg_path: "", menu_on: false, menu_q: "", menu_sel: 0, rs_base: 0.0 }
+    let app = App { root, entries: es, sel: 0, table: t, has_table: true, sql: "", db_for: 0, res: Res.empty(), show_res: false, cache: "/tmp/vein-test-cache-ui.db", view: 0, fix: FieldIndex.empty(), fix_for: 0, fq: "", fmask: 0, fpct: 0, fsel: "", fval: "", ijob: index_idle(), ion: false, gen: 0, ljob: load_idle(), lon: false, qon: false, qpid: 0, qout: "", dark: false, cfg: Settings.empty(), cfg_path: "", menu_on: false, menu_q: "", menu_sel: 0, rs_base: 0.0 }
     let w = ui.Scene.open<Msg>(64, 1100.0, 700.0)
     let sh = ui.FakeShell {}
     let _ = w.step_with(app, mut sh, ui.OutlineText {}, draw)
@@ -98,7 +98,7 @@ test "run_sql fills the result grid and reports a SQL error" {
     let root = provide { std.sys.Host } { make_demo() }
     let es = provide { std.sys.Host } { scan(root) }
     let t = provide { std.sys.Host } { load_table(es[0]) }
-    let app = App { root, entries: es, sel: 0, table: t, has_table: true, sql: "SELECT name, SUM(qty) AS q FROM data GROUP BY name ORDER BY q DESC", db_for: 0, res: Res.empty(), show_res: false, cache: "/tmp/vein-test-cache-ui.db", view: 0, fix: FieldIndex.empty(), fix_for: 0, fq: "", fmask: 0, fpct: 0, fsel: "", fval: "", ijob: index_idle(), ion: false, gen: 0, ljob: load_idle(), lon: false, dark: false, cfg: Settings.empty(), cfg_path: "", menu_on: false, menu_q: "", menu_sel: 0, rs_base: 0.0 }
+    let app = App { root, entries: es, sel: 0, table: t, has_table: true, sql: "SELECT name, SUM(qty) AS q FROM data GROUP BY name ORDER BY q DESC", db_for: 0, res: Res.empty(), show_res: false, cache: "/tmp/vein-test-cache-ui.db", view: 0, fix: FieldIndex.empty(), fix_for: 0, fq: "", fmask: 0, fpct: 0, fsel: "", fval: "", ijob: index_idle(), ion: false, gen: 0, ljob: load_idle(), lon: false, qon: false, qpid: 0, qout: "", dark: false, cfg: Settings.empty(), cfg_path: "", menu_on: false, menu_q: "", menu_sel: 0, rs_base: 0.0 }
     provide { std.sys.Host } { let _ = build_db(app.table, app.cache) }
     app.db_for = 1
     provide { std.sys.Host } { run_sql(mut app) }
@@ -145,7 +145,7 @@ test "fields view draws one frame" {
     let es = provide { std.sys.Host } { scan("/tmp/vein-test-fields-ui") }
     let t = provide { std.sys.Host } { load_table(es[0]) }
     let ix = provide { std.sys.Host } { build_index(es[0]) }
-    let app = App { root: "/tmp/vein-test-fields-ui", entries: es, sel: 0, table: t, has_table: true, sql: "", db_for: 0, res: Res.empty(), show_res: false, cache: "/tmp/vein-test-cache-f.db", view: 1, fix: ix, fix_for: 1, fq: "user", fmask: 0, fpct: 0, fsel: "user.email", fval: "a", ijob: index_idle(), ion: false, gen: 0, ljob: load_idle(), lon: false, dark: false, cfg: Settings.empty(), cfg_path: "", menu_on: false, menu_q: "", menu_sel: 0, rs_base: 0.0 }
+    let app = App { root: "/tmp/vein-test-fields-ui", entries: es, sel: 0, table: t, has_table: true, sql: "", db_for: 0, res: Res.empty(), show_res: false, cache: "/tmp/vein-test-cache-f.db", view: 1, fix: ix, fix_for: 1, fq: "user", fmask: 0, fpct: 0, fsel: "user.email", fval: "a", ijob: index_idle(), ion: false, gen: 0, ljob: load_idle(), lon: false, qon: false, qpid: 0, qout: "", dark: false, cfg: Settings.empty(), cfg_path: "", menu_on: false, menu_q: "", menu_sel: 0, rs_base: 0.0 }
     let w = ui.Scene.open<Msg>(64, 1100.0, 700.0)
     let sh = ui.FakeShell {}
     let _ = w.step_with(app, mut sh, ui.OutlineText {}, draw)
@@ -168,7 +168,7 @@ test "json field query runs through SQL" {
     let _ = provide { std.sys.Host } { try { std.sys.write_text("${root}/f.jsonl", body)? } catch { std.sys.IoError { .. } => () } }
     let es = provide { std.sys.Host } { scan(root) }
     let t = provide { std.sys.Host } { load_table(es[0]) }
-    let app = App { root, entries: es, sel: 0, table: t, has_table: true, sql: field_sql("user.email", 2u8, "b@"), db_for: 0, res: Res.empty(), show_res: false, cache: "/tmp/vein-test-cache-fsql.db", view: 0, fix: FieldIndex.empty(), fix_for: 0, fq: "", fmask: 0, fpct: 0, fsel: "", fval: "", ijob: index_idle(), ion: false, gen: 0, ljob: load_idle(), lon: false, dark: false, cfg: Settings.empty(), cfg_path: "", menu_on: false, menu_q: "", menu_sel: 0, rs_base: 0.0 }
+    let app = App { root, entries: es, sel: 0, table: t, has_table: true, sql: field_sql("user.email", 2u8, "b@"), db_for: 0, res: Res.empty(), show_res: false, cache: "/tmp/vein-test-cache-fsql.db", view: 0, fix: FieldIndex.empty(), fix_for: 0, fq: "", fmask: 0, fpct: 0, fsel: "", fval: "", ijob: index_idle(), ion: false, gen: 0, ljob: load_idle(), lon: false, qon: false, qpid: 0, qout: "", dark: false, cfg: Settings.empty(), cfg_path: "", menu_on: false, menu_q: "", menu_sel: 0, rs_base: 0.0 }
     provide { std.sys.Host } { let _ = build_db(app.table, app.cache) }
     app.db_for = 1
     provide { std.sys.Host } { run_sql(mut app) }
@@ -277,7 +277,7 @@ test "dark theme builds a frame and has its own colors" {
     let root = provide { std.sys.Host } { make_demo() }
     let es = provide { std.sys.Host } { scan(root) }
     let t = provide { std.sys.Host } { load_table(es[0]) }
-    let app = App { root, entries: es, sel: 0, table: t, has_table: true, sql: "", db_for: 0, res: Res.empty(), show_res: false, cache: "/tmp/vein-test-cache-dark.db", view: 0, fix: FieldIndex.empty(), fix_for: 0, fq: "", fmask: 0, fpct: 0, fsel: "", fval: "", ijob: index_idle(), ion: false, gen: 0, ljob: load_idle(), lon: false, dark: true, cfg: Settings.empty(), cfg_path: "", menu_on: false, menu_q: "", menu_sel: 0, rs_base: 0.0 }
+    let app = App { root, entries: es, sel: 0, table: t, has_table: true, sql: "", db_for: 0, res: Res.empty(), show_res: false, cache: "/tmp/vein-test-cache-dark.db", view: 0, fix: FieldIndex.empty(), fix_for: 0, fq: "", fmask: 0, fpct: 0, fsel: "", fval: "", ijob: index_idle(), ion: false, gen: 0, ljob: load_idle(), lon: false, qon: false, qpid: 0, qout: "", dark: true, cfg: Settings.empty(), cfg_path: "", menu_on: false, menu_q: "", menu_sel: 0, rs_base: 0.0 }
     let w = ui.Scene.open<Msg>(64, 1100.0, 700.0)
     let sh = ui.FakeShell {}
     let _ = w.step_with(app, mut sh, ui.OutlineText {}, draw)
@@ -297,7 +297,7 @@ test "command palette filters items and draws a frame" {
     let op = pal_filter(items.clone(), "open a.csv")
     assert op.len() == 1
     assert items[op[0]].msg == Msg.Open { ix: 0 }
-    let app = App { root, entries: es, sel: 0, table: t, has_table: true, sql: "", db_for: 0, res: Res.empty(), show_res: false, cache: "/tmp/vein-test-cache-menu.db", view: 0, fix: FieldIndex.empty(), fix_for: 0, fq: "", fmask: 0, fpct: 0, fsel: "", fval: "", ijob: index_idle(), ion: false, gen: 0, ljob: load_idle(), lon: false, dark: false, cfg: Settings.empty(), cfg_path: "", menu_on: true, menu_q: "o", menu_sel: 0, rs_base: 0.0 }
+    let app = App { root, entries: es, sel: 0, table: t, has_table: true, sql: "", db_for: 0, res: Res.empty(), show_res: false, cache: "/tmp/vein-test-cache-menu.db", view: 0, fix: FieldIndex.empty(), fix_for: 0, fq: "", fmask: 0, fpct: 0, fsel: "", fval: "", ijob: index_idle(), ion: false, gen: 0, ljob: load_idle(), lon: false, qon: false, qpid: 0, qout: "", dark: false, cfg: Settings.empty(), cfg_path: "", menu_on: true, menu_q: "o", menu_sel: 0, rs_base: 0.0 }
     let w = ui.Scene.open<Msg>(64, 1100.0, 700.0)
     let sh = ui.FakeShell {}
     let _ = w.step_with(app, mut sh, ui.OutlineText {}, draw)
@@ -330,7 +330,7 @@ test "dragging a column grip changes its width within limits" {
     let root = provide { std.sys.Host } { make_demo() }
     let es = provide { std.sys.Host } { scan(root) }
     let t = provide { std.sys.Host } { load_table(es[0]) }
-    let app = App { root, entries: es, sel: 0, table: t, has_table: true, sql: "", db_for: 0, res: Res.empty(), show_res: false, cache: "/tmp/vein-test-cache-drag.db", view: 0, fix: FieldIndex.empty(), fix_for: 0, fq: "", fmask: 0, fpct: 0, fsel: "", fval: "", ijob: index_idle(), ion: false, gen: 0, ljob: load_idle(), lon: false, dark: false, cfg: Settings.empty(), cfg_path: "", menu_on: false, menu_q: "", menu_sel: 0, rs_base: 0.0 }
+    let app = App { root, entries: es, sel: 0, table: t, has_table: true, sql: "", db_for: 0, res: Res.empty(), show_res: false, cache: "/tmp/vein-test-cache-drag.db", view: 0, fix: FieldIndex.empty(), fix_for: 0, fq: "", fmask: 0, fpct: 0, fsel: "", fval: "", ijob: index_idle(), ion: false, gen: 0, ljob: load_idle(), lon: false, qon: false, qpid: 0, qout: "", dark: false, cfg: Settings.empty(), cfg_path: "", menu_on: false, menu_q: "", menu_sel: 0, rs_base: 0.0 }
     let w0 = app.table.widths[1]
     apply_drag(mut app, false, 1, 0u8, 0.0)
     apply_drag(mut app, false, 1, 1u8, 50.0)
@@ -354,7 +354,7 @@ test "keyboard paging scrolls the table and the result list" {
     let _ = provide { std.sys.Host } { try { std.sys.write_text("${root}/big.csv", body)? } catch { std.sys.IoError { .. } => () } }
     let es = provide { std.sys.Host } { scan(root) }
     let t = provide { std.sys.Host } { load_table(es[0]) }
-    let app = App { root, entries: es, sel: 0, table: t, has_table: true, sql: "", db_for: 0, res: Res.empty(), show_res: false, cache: "/tmp/vein-test-cache-keys.db", view: 0, fix: FieldIndex.empty(), fix_for: 0, fq: "", fmask: 0, fpct: 0, fsel: "", fval: "", ijob: index_idle(), ion: false, gen: 0, ljob: load_idle(), lon: false, dark: false, cfg: Settings.empty(), cfg_path: "", menu_on: false, menu_q: "", menu_sel: 0, rs_base: 0.0 }
+    let app = App { root, entries: es, sel: 0, table: t, has_table: true, sql: "", db_for: 0, res: Res.empty(), show_res: false, cache: "/tmp/vein-test-cache-keys.db", view: 0, fix: FieldIndex.empty(), fix_for: 0, fq: "", fmask: 0, fpct: 0, fsel: "", fval: "", ijob: index_idle(), ion: false, gen: 0, ljob: load_idle(), lon: false, qon: false, qpid: 0, qout: "", dark: false, cfg: Settings.empty(), cfg_path: "", menu_on: false, menu_q: "", menu_sel: 0, rs_base: 0.0 }
     let top: u64 = 0
     let w = ui.Scene.open<Msg>(64, 1100.0, 700.0)
     let sh = ui.FakeShell {}
@@ -404,9 +404,44 @@ test "settings round-trip, skip damaged lines, and apply saved widths" {
     settings_put(mut c2, es[0].path.clone(), "111,222,333")
     settings_put(mut c2, es[1].path.clone(), "9,9,9,9,9")
     let t = provide { std.sys.Host } { load_table(es[0]) }
-    let app = App { root, entries: es, sel: 0, table: t, has_table: true, sql: "", db_for: 0, res: Res.empty(), show_res: false, cache: "/tmp/vein-test-cache-cfg.db", view: 0, fix: FieldIndex.empty(), fix_for: 0, fq: "", fmask: 0, fpct: 0, fsel: "", fval: "", ijob: index_idle(), ion: false, gen: 0, ljob: load_idle(), lon: false, dark: false, cfg: c2, cfg_path: "", menu_on: false, menu_q: "", menu_sel: 0, rs_base: 0.0 }
+    let app = App { root, entries: es, sel: 0, table: t, has_table: true, sql: "", db_for: 0, res: Res.empty(), show_res: false, cache: "/tmp/vein-test-cache-cfg.db", view: 0, fix: FieldIndex.empty(), fix_for: 0, fq: "", fmask: 0, fpct: 0, fsel: "", fval: "", ijob: index_idle(), ion: false, gen: 0, ljob: load_idle(), lon: false, qon: false, qpid: 0, qout: "", dark: false, cfg: c2, cfg_path: "", menu_on: false, menu_q: "", menu_sel: 0, rs_base: 0.0 }
     provide { std.sys.Host } { open_entry(mut app, 0) }
     assert app.table.widths.len() == 3 && app.table.widths[1] == 222.0
     provide { std.sys.Host } { open_entry(mut app, 1) }
     assert app.table.widths.len() != 5 && app.table.widths[0] != 9.0
+}
+
+test "query child writes a result file that decodes back, with escapes and errors" {
+    let root = provide { std.sys.Host } { make_demo() }
+    let es = provide { std.sys.Host } { scan(root) }
+    let t = provide { std.sys.Host } { load_table(es[0]) }
+    let cache = "/tmp/vein-test-qjob.db"
+    let _ = provide { std.sys.Host } { build_db(t, cache) }
+    let out = "/tmp/vein-test-qjob.out"
+    provide { std.sys.Host } { qj_clean(out) }
+    provide { std.sys.Host } { try { std.sys.write_text("${out}.sql", "SELECT * FROM data ORDER BY 1")? } catch { std.sys.IoError { .. } => () } }
+    assert !provide { std.sys.Host } { qj_done(out) }
+    let code = provide { std.sys.Host } { qj_child(cache, "${out}.sql", out) }
+    assert code == 0u8
+    assert provide { std.sys.Host } { qj_done(out) }
+    let r = provide { std.sys.Host } { qj_take(out) }
+    assert r.error.len() == 0 && r.nrows == 3 && r.names.len() == 3
+    assert r.cell(1, 1) == "ink"
+    assert !provide { std.sys.Host } { qj_done(out) }
+
+    // a bad query comes back as an error result
+    provide { std.sys.Host } { try { std.sys.write_text("${out}.sql", "SELEC nope")? } catch { std.sys.IoError { .. } => () } }
+    let c2 = provide { std.sys.Host } { qj_child(cache, "${out}.sql", out) }
+    assert c2 == 0u8
+    let bad = provide { std.sys.Host } { qj_take(out) }
+    assert bad.error.len() > 0
+
+    // tabs, newlines and backslashes in cells survive
+    let odd = Res.empty()
+    odd.names.push("a\tb")
+    odd.cells.push("x\ny\\z\t!")
+    odd.cells.push("")
+    res_finish(mut odd, 1, 1, 7)
+    let back = qj_decode(qj_encode(odd))
+    assert back.nrows == 1 && back.names[0] == "a\tb" && back.cell(0, 0) == "x\ny\\z\t!"
 }

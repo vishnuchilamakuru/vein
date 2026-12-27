@@ -1,0 +1,190 @@
+namespace vein
+
+// Queries run in a child process (this same program started with --query) so that a long
+// query can be cancelled by killing it. The child writes its result to a text file and the
+// window polls for that file.
+//
+// File format (one record per line, cells separated by TAB, TAB/newline/backslash escaped):
+//   ok<TAB><ms><TAB><capped 0|1>
+//   <column names>
+//   <row 1> ...
+// or a single line: err<TAB><message>
+
+pub fn qj_escape(s: str) -> str {
+    let out = ""
+    let i: u64 = 0
+    while i < s.len() {
+        let b = s.byte(i)
+        if b == 92u8 { out = "${out}\\\\" }
+        else if b == 9u8 { out = "${out}\\t" }
+        else if b == 10u8 { out = "${out}\\n" }
+        else if b == 13u8 { out = "${out}\\r" }
+        else { out = "${out}${s[i..i + 1]}" }
+        i = i + 1
+    }
+    out
+}
+
+pub fn qj_unescape(s: str) -> str {
+    let out = ""
+    let i: u64 = 0
+    while i < s.len() {
+        let b = s.byte(i)
+        if b == 92u8 && i + 1 < s.len() {
+            let n = s.byte(i + 1)
+            if n == 116u8 { out = "${out}\t" }
+            else if n == 110u8 { out = "${out}\n" }
+            else if n == 114u8 { out = "${out}\r" }
+            else { out = "${out}\\" }
+            i = i + 2
+        } else {
+            out = "${out}${s[i..i + 1]}"
+            i = i + 1
+        }
+    }
+    out
+}
+
+pub fn qj_encode(r: Res) -> str {
+    if r.error.len() > 0 { return "err\t${qj_escape(r.error.clone())}\n" }
+    let out = "ok\t${r.ms}\t${if r.capped { "1" } else { "0" }}\n"
+    let ncol = r.names.len()
+    let c: u64 = 0
+    while c < ncol {
+        out = if c == 0 { "${out}${qj_escape(r.names[c].clone())}" } else { "${out}\t${qj_escape(r.names[c].clone())}" }
+        c = c + 1
+    }
+    out = "${out}\n"
+    let row: u64 = 0
+    while row < r.nrows {
+        let c2: u64 = 0
+        while c2 < ncol {
+            let cell = qj_escape(r.cells[row * ncol + c2].clone())
+            out = if c2 == 0 { "${out}${cell}" } else { "${out}\t${cell}" }
+            c2 = c2 + 1
+        }
+        out = "${out}\n"
+        row = row + 1
+    }
+    out
+}
+
+// Split `s` at `sep` bytes into parts (a trailing empty part is kept).
+priv fn qj_split(s: str, sep: u8) -> Vec<str> {
+    let out: Vec<str> = Vec.new()
+    let start: u64 = 0
+    let i: u64 = 0
+    while i <= s.len() {
+        if i == s.len() || s.byte(i) == sep {
+            out.push(s[start..i].clone())
+            start = i + 1
+        }
+        i = i + 1
+    }
+    out
+}
+
+fn qj_num(s: str) -> u64 {
+    let n: u64 = 0
+    let i: u64 = 0
+    while i < s.len() {
+        let b = s.byte(i)
+        if b >= 48u8 && b <= 57u8 { n = n * 10 + (b - 48u8).to_u64() }
+        i = i + 1
+    }
+    n
+}
+
+pub fn qj_decode(text: str) -> Res {
+    let lines = qj_split(text, 10u8)
+    if lines.len() == 0 { return Res.failed("The query gave no result.") }
+    let head = qj_split(lines[0].clone(), 9u8)
+    if head[0] == "err" {
+        return Res.failed(if head.len() > 1 { qj_unescape(head[1].clone()) } else { "The query failed." })
+    }
+    if head[0] != "ok" || head.len() < 3 || lines.len() < 2 { return Res.failed("The query result was damaged.") }
+    let out = Res.empty()
+    let names = qj_split(lines[1].clone(), 9u8)
+    let ncol = names.len()
+    let c: u64 = 0
+    while c < ncol { out.names.push(qj_unescape(names[c].clone())); c = c + 1 }
+    let n: u64 = 0
+    let li: u64 = 2
+    // the last element after the final newline is empty
+    while li < lines.len() {
+        let line = lines[li].clone()
+        if li + 1 == lines.len() && line.len() == 0 { break }
+        let cells = qj_split(line, 9u8)
+        let k: u64 = 0
+        while k < ncol {
+            out.cells.push(if k < cells.len() { qj_unescape(cells[k].clone()) } else { "" })
+            k = k + 1
+        }
+        n = n + 1
+        li = li + 1
+    }
+    out.capped = head[2] == "1"
+    res_finish(mut out, n, ncol, qj_num(head[1].clone()))
+    out
+}
+
+// The child side: run the query in `sql_file` against `cache`, write the result to `out`.
+// The file is written under a temporary name and renamed, so `out` appears only when complete.
+pub fn qj_child(cache: str, sql_file: str, out: str) -> u8 needs { std.sys.Fs, std.sys.Clock } {
+    let sql = try { std.sys.Fs.read_text(sql_file)? } catch { _ => "" }
+    let t0 = std.perf.now_ns()
+    let opened: Option<bsqlite.Database> = try { .Some(bsqlite.Database.open(cache)?) } catch { _ => .None }
+    let res = match opened {
+        .Some(db) => {
+            let r = try {
+                let rs = db.query(sql)?
+                Res.from_rows(rs, (std.perf.now_ns() - t0) / 1000000)
+            } catch {
+                bsqlite.Error.Sql { at } => Res.failed("SQL error near character ${at}. The table is called data."),
+                _ => Res.failed("The query failed."),
+            }
+            bsqlite.Database.close(move db)
+            r
+        },
+        .None => Res.failed("Could not open the SQL cache."),
+    }
+    let tmp = "${out}.tmp"
+    let ok = try { std.sys.write_text(tmp, qj_encode(res))?; std.sys.Fs.rename(tmp, out)?; true } catch { _ => false }
+    if ok { 0u8 } else { 1u8 }
+}
+
+// Start the child. Returns its process id, or None when it could not be started
+// (a quote in a path, no shell). The caller then runs the query in-process.
+pub fn qj_spawn(cache: str, sql: str, out: str) -> Option<u64> needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    let me = try { std.sys.Process.self_path()? } catch { _ => "" }
+    if me.len() == 0 || me.contains("'") || cache.contains("'") || out.contains("'") { return Option.None }
+    let sql_file = "${out}.sql"
+    let _ = try { std.sys.Fs.remove(out)? } catch { _ => () }
+    let ok = try { std.sys.write_text(sql_file, sql)?; true } catch { _ => false }
+    if !ok { return Option.None }
+    let script = "'${me}' --query '${cache}' '${sql_file}' '${out}' >/dev/null 2>&1 & echo $!"
+    let o = try { std.sys.Process.run(std.sys.shell_command(script))? } catch { _ => return Option.None }
+    let pid = qj_num(o.stdout.clone())
+    if pid == 0 { Option.None } else { Option.Some(pid) }
+}
+
+pub fn qj_done(out: str) -> bool needs { std.sys.Fs } {
+    try { std.sys.Fs.exists(out)? } catch { _ => false }
+}
+
+pub fn qj_take(out: str) -> Res needs { std.sys.Fs } {
+    let text = try { std.sys.Fs.read_text(out)? } catch { _ => "" }
+    qj_clean(out)
+    qj_decode(text)
+}
+
+pub fn qj_clean(out: str) needs { std.sys.Fs } {
+    let _ = try { std.sys.Fs.remove(out)? } catch { _ => () }
+    let _ = try { std.sys.Fs.remove("${out}.sql")? } catch { _ => () }
+    let _ = try { std.sys.Fs.remove("${out}.tmp")? } catch { _ => () }
+}
+
+pub fn qj_kill(pid: u64) needs { std.sys.Process } {
+    if pid == 0 { return }
+    let _ = try { std.sys.Process.kill(pid, 9)? } catch { _ => () }
+}
