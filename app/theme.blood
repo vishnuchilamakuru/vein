@@ -33,3 +33,18 @@ pub fn pal(dark: bool) -> Pal {
         }
     }
 }
+
+// True when the text printed by the OS appearance probe says dark: macOS prints "Dark" in dark
+// mode (and fails in light mode); GNOME prints 'prefer-dark'.
+pub fn os_dark_parse(text: str) -> bool {
+    text.lower().contains("dark")
+}
+
+// Ask the OS whether it is in dark mode. None when it cannot be read (then the caller keeps its theme).
+pub fn os_dark() -> Option<bool> needs { std.sys.Process, std.sys.Env } {
+    let script = "defaults read -g AppleInterfaceStyle 2>/dev/null || gsettings get org.gnome.desktop.interface color-scheme 2>/dev/null; true"
+    let o = try { std.sys.Process.run(std.sys.shell_command(script))? } catch { _ => return Option.None }
+    let txt = o.stdout.clone()
+    if txt.len() == 0 { return Option.Some(false) }
+    Option.Some(os_dark_parse(txt))
+}

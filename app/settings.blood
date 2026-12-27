@@ -1,5 +1,6 @@
 // Settings file: theme and per-file column widths, kept as plain text lines.
 //   dark=1
+//   follow=1   (follow the system light/dark setting)
 //   w<TAB><file path><TAB>120,80,200
 //   r<TAB><file path>          (recent files, newest first, at most 8)
 // Unknown or damaged lines are skipped. The file lives at $VEIN_SETTINGS, else $HOME/.config/vein/settings.txt.
@@ -8,13 +9,14 @@ pub const APP_VERSION: str = "0.1.0"
 
 pub struct Settings {
     pub dark: bool,
+    pub follow: bool,
     pub files: Vec<str>,
     pub wstr: Vec<str>,
     pub recent: Vec<str>,
 }
 
 pub fn Settings.empty() -> Settings {
-    Settings { dark: false, files: Vec.new(), wstr: Vec.new(), recent: Vec.new() }
+    Settings { dark: false, follow: false, files: Vec.new(), wstr: Vec.new(), recent: Vec.new() }
 }
 
 // Digits of `s` as a number; any other byte gives None.
@@ -68,6 +70,7 @@ pub fn settings_parse(text: str) -> Settings {
             let line = text[start..i]
             start = i + 1
             if line == "dark=1" { cfg.dark = true }
+            else if line == "follow=1" { cfg.follow = true }
             else if line.len() > 2 && line.byte(0) == 114u8 && line.byte(1) == 9u8 {
                 if cfg.recent.len() < RECENT_MAX { cfg.recent.push(line[2..line.len()].clone()) }
             }
@@ -130,6 +133,7 @@ pub fn settings_widths(cfg: Settings, path: str) -> Option<Vec<f32>> {
 
 pub fn settings_render(cfg: Settings) -> str {
     let out = if cfg.dark { "dark=1\n" } else { "dark=0\n" }
+    if cfg.follow { out = "${out}follow=1\n" }
     let i: u64 = 0
     while i < cfg.files.len() {
         out = "${out}w\t${cfg.files[i]}\t${cfg.wstr[i]}\n"

@@ -4,7 +4,7 @@ namespace vein
 // selected one in a virtual grid with a column header. Light theme. Usage: vein [file-or-folder]
 
 @derive(Eq, Show)
-pub enum Msg { SelField { ix: u64 }, SetFval { text: str }, FieldSql { mode: u8 }, ShowFields, ShowRows, SetFq { text: str }, ToggleType { bit: u8 }, SetPct { pct: u64 }, Open { ix: u64 }, Wheel { dy: f32 }, Page { dir: i64 }, Home, End, Quit, SetSql { text: str }, Run, Browse, IndexStep { gen: u64 }, LoadStep { gen: u64 }, CancelJob, ToggleTheme, OpenMenu, CloseMenu, SetMq { text: str }, MenuMove { d: i64 }, MenuRun, MenuPick { ix: u64 }, ColDrag { res: bool, c: u64, kind: u8, dx: f32 }, Step { dir: i64 }, FitCol { res: bool, c: u64 }, QueryPoll { gen: u64 }, FitAll, ShowSettings, HideSettings, ResetWidths, PickField { ix: u64 }, OpenPath { path: str } }
+pub enum Msg { SelField { ix: u64 }, SetFval { text: str }, FieldSql { mode: u8 }, ShowFields, ShowRows, SetFq { text: str }, ToggleType { bit: u8 }, SetPct { pct: u64 }, Open { ix: u64 }, Wheel { dy: f32 }, Page { dir: i64 }, Home, End, Quit, SetSql { text: str }, Run, Browse, IndexStep { gen: u64 }, LoadStep { gen: u64 }, CancelJob, ToggleTheme, OpenMenu, CloseMenu, SetMq { text: str }, MenuMove { d: i64 }, MenuRun, MenuPick { ix: u64 }, ColDrag { res: bool, c: u64, kind: u8, dx: f32 }, Step { dir: i64 }, FitCol { res: bool, c: u64 }, QueryPoll { gen: u64 }, FitAll, ToggleFollow, ThemePoll, ShowSettings, HideSettings, ResetWidths, PickField { ix: u64 }, OpenPath { path: str } }
 
 pub struct App {
     root: str,
@@ -40,7 +40,7 @@ pub struct App {
     menu_q: str,
     menu_sel: u64,
     rs_base: f32,
-    settings_on: bool,
+    settings_on: bool, tpoll: bool,
 }
 
 priv fn run_sql(mut s: App) needs { std.sys.Fs, std.sys.Clock } {
@@ -272,6 +272,14 @@ pub fn apply_drag(mut s: App, res: bool, c: u64, kind: u8, dx: f32) {
     if res { s.res.widths[c] = w } else { s.table.widths[c] = w }
 }
 
+// Take the dark/light setting from the OS (no change when it cannot be read). The saved `dark`
+// value follows too, so the next launch starts in the same theme.
+pub fn sync_os_theme(mut s: App) needs { std.sys.Process, std.sys.Env } {
+    let .Some(d) = os_dark() else { return }
+    s.dark = d
+    s.cfg.dark = d
+}
+
 // Double-click on a grip: fit that column to its content (table or SQL result).
 pub fn apply_fit(mut s: App, res: bool, c: u64) {
     if res {
@@ -315,6 +323,8 @@ priv fn draw_settings(s: App, mut v: ui.View<Msg>) {
         v.text("title", "Settings", st_title)
         v.text("th", "Theme: ${if s.dark { "dark" } else { "light" }}", st_pad)
         chip(mut v, p, "theme", if s.dark { "Switch to light theme" } else { "Switch to dark theme" }, false, Msg.ToggleTheme)
+        v.text("fo", "Follow the system theme: ${if s.cfg.follow { "on" } else { "off" }}", st_pad)
+        chip(mut v, p, "follow", if s.cfg.follow { "Stop following the system theme" } else { "Follow the system theme" }, false, Msg.ToggleFollow)
         v.text("fl", "Settings file", st_pad)
         v.text("fp", if s.cfg_path.len() > 0 { s.cfg_path.clone() } else { "(none: nothing is saved)" }, st_muted)
         v.text("wl", "${s.cfg.files.len()} file(s) with saved column widths", st_pad)
@@ -498,7 +508,8 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Cloc
     let entries = scan(root)
     let cfg_path = settings_path()
     let cfg = settings_load(cfg_path.clone())
-    let app = App { root, entries, sel: 0, table: Table.empty(), has_table: false, sql: "", db_for: 0, res: Res.empty(), show_res: false, cache: CACHE_PATH, view: 0, fix: FieldIndex.empty(), fix_for: 0, fq: "", fmask: 0, fpct: 0, fsel: "", fval: "", ijob: index_idle(), ion: false, gen: 0, ljob: load_idle(), lon: false, qon: false, qpid: 0, qout: "${CACHE_PATH}.q.out", dark: cfg.dark, cfg: cfg.clone(), cfg_path, menu_on: false, menu_q: "", menu_sel: 0, rs_base: 0.0, settings_on: false }
+    let start_dark = if cfg.follow { os_dark() ?? cfg.dark } else { cfg.dark }
+    let app = App { root, entries, sel: 0, table: Table.empty(), has_table: false, sql: "", db_for: 0, res: Res.empty(), show_res: false, cache: CACHE_PATH, view: 0, fix: FieldIndex.empty(), fix_for: 0, fq: "", fmask: 0, fpct: 0, fsel: "", fval: "", ijob: index_idle(), ion: false, gen: 0, ljob: load_idle(), lon: false, qon: false, qpid: 0, qout: "${CACHE_PATH}.q.out", dark: start_dark, cfg: cfg.clone(), cfg_path, menu_on: false, menu_q: "", menu_sel: 0, rs_base: 0.0, settings_on: false, tpoll: false }
     if app.entries.len() > 0 { open_entry(mut app, 0) }
     let cache_path = app.cache.clone()
     let code = provide { ui.WindowHost } {
@@ -596,11 +607,20 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Cloc
                     apply_fit(mut s, res, c)
                     if !res { save_table_widths(mut s) }
                 },
+                Msg.ToggleFollow => {
+                    s.cfg.follow = !s.cfg.follow
+                    if s.cfg.follow { sync_os_theme(mut s) }
+                    settings_save(s.cfg_path.clone(), s.cfg.clone())
+                },
+                Msg.ThemePoll => {
+                    s.tpoll = false
+                    if s.cfg.follow { sync_os_theme(mut s) }
+                },
                 Msg.FitAll => {
                     apply_fit_all(mut s)
                     if !s.show_res { save_table_widths(mut s) }
                 },
-                Msg.ToggleTheme => { s.dark = !s.dark; s.cfg.dark = s.dark; settings_save(s.cfg_path.clone(), s.cfg.clone()) },
+                Msg.ToggleTheme => { s.dark = !s.dark; s.cfg.dark = s.dark; s.cfg.follow = false; settings_save(s.cfg_path.clone(), s.cfg.clone()) },
                 Msg.CancelJob => { stop_query(mut s); s.lon = false; s.ion = false; s.gen = s.gen + 1; s.view = 0 },
                 Msg.SetFq { text } => { s.fq = text },
                 Msg.ToggleType { bit } => { s.fmask = s.fmask ^ bit },
@@ -622,6 +642,12 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Cloc
                     }
                 },
                 Msg.Quit => { stop_query(mut s); qj_cache_clean(s.cache.clone()); cmds.quit() },
+            }
+            // While following the system theme, check it every 3 seconds (the timer starts on the
+            // first message after launch, since the UI package has no startup hook).
+            if s.cfg.follow && !s.tpoll {
+                s.tpoll = true
+                cmds.after(std.time.Duration { ns: 3000000000 }, Msg.ThemePoll)
             }
         })
     }

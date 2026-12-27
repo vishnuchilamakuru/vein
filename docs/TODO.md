@@ -11,7 +11,7 @@ Blood 0.0.24 is at `~/self/tools/blood/dist/blood`; PATH line: `export PATH="$HO
 - [ ] GitHub privacy: turn on "Keep my email addresses private" and "Block command line pushes that expose my email".
 
 ## Next features
-- [x] Column resize, keyboard paging, double-click a grip to fit a column. [x] Fit all columns (palette).
+- [x] Column resize, keyboard paging, double-click a grip to fit a column. [x] Fit all columns (palette). [x] Follow the system theme (macOS, GNOME).
 - [x] Remember the theme and column widths (settings file). [x] Settings page.
 - [x] Cancel a long running query (child process). [x] Delete the scratch cache file (`/tmp/vein-cache.db`) on exit.
 - [x] Palette extras: field-search items, recent files, ranking (headless only; look at it live).
@@ -20,7 +20,6 @@ Blood 0.0.24 is at `~/self/tools/blood/dist/blood`; PATH line: `export PATH="$HO
 - [ ] CSV: manual delimiter or encoding override, UTF-16, Windows-1252 specifics, comment lines.
 - [ ] Reading a big file into memory (`load_table`) and a `.json` index are still one blocking step.
 - [x] Demo video prep: storyboard and data script (`docs/DEMO.md`, `scripts/make-demo-data.sh`). [ ] Record it after the live look.
-- [ ] Follow the system light/dark setting.
 
 ## Spike measurements still open
 - [ ] Keyset paging (SQL window) on a 1M-row result via bsqlite.
