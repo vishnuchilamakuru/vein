@@ -597,12 +597,12 @@ priv fn draw(s: App, mut v: ui.View<Msg>) {
                     }
                     if s.cmc > 0 && s.cmc <= t.names.len() {
                         v.row("cmenu", ui.Box { h: .Fixed(40.0), gap: 6.0, align: .Center, style: st_cm }) { mut v =>
-                            v.col("cn", ui.Box { w: .Hug }) { mut v => v.text("t", "Column  ${t.names[s.cmc - 1]}", st_cmname) }
-                            chip(mut v, p, "c0", "Sort ascending", false, Msg.ColSql { mode: 0u8 })
-                            chip(mut v, p, "c1", "Sort descending", false, Msg.ColSql { mode: 1u8 })
-                            chip(mut v, p, "c2", "Distinct values", false, Msg.ColSql { mode: 2u8 })
+                            v.col("cn", ui.Box { w: .Hug }) { mut v => v.text("t", "${t.names[s.cmc - 1]}", st_cmname) }
+                            chip(mut v, p, "c0", "Sort A-Z", false, Msg.ColSql { mode: 0u8 })
+                            chip(mut v, p, "c1", "Sort Z-A", false, Msg.ColSql { mode: 1u8 })
+                            chip(mut v, p, "c2", "Distinct", false, Msg.ColSql { mode: 2u8 })
                             chip(mut v, p, "c4", "Profile", false, Msg.ColSql { mode: 4u8 })
-                            v.field("cv", "value", s.fval, ui.FieldSpec { w: .Fixed(150.0), h: .Fixed(28.0), style: st_in }, |move text| Msg.SetFval { text })
+                            v.field("cv", "value", s.fval, ui.FieldSpec { w: .Fixed(120.0), h: .Fixed(28.0), style: st_in }, |move text| Msg.SetFval { text })
                             chip(mut v, p, "c3", "Equals", false, Msg.ColSql { mode: 3u8 })
                             chip(mut v, p, "c5", "Contains", false, Msg.ColSql { mode: 5u8 })
                             chip(mut v, p, "cx", "Close", false, Msg.PickCol { c: s.cmc - 1 })
