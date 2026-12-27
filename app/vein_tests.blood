@@ -39,7 +39,7 @@ test "one frame of the UI builds with a table" {
     let root = provide { std.sys.Host } { make_demo() }
     let es = provide { std.sys.Host } { scan(root) }
     let t = provide { std.sys.Host } { load_table(es[0]) }
-    let app = App { root, entries: es, sel: 0, table: t, has_table: true, sql: "", db_for: 0, res: Res.empty(), show_res: false, cache: "/tmp/vein-test-cache-ui.db", view: 0, fix: FieldIndex.empty(), fix_for: 0, fq: "", fmask: 0, fpct: 0 }
+    let app = App { root, entries: es, sel: 0, table: t, has_table: true, sql: "", db_for: 0, res: Res.empty(), show_res: false, cache: "/tmp/vein-test-cache-ui.db", view: 0, fix: FieldIndex.empty(), fix_for: 0, fq: "", fmask: 0, fpct: 0, fsel: "", fval: "" }
     let w = ui.Scene.open<Msg>(64, 1100.0, 700.0)
     let sh = ui.FakeShell {}
     let _ = w.step_with(app, mut sh, ui.OutlineText {}, draw)
@@ -98,7 +98,7 @@ test "run_sql fills the result grid and reports a SQL error" {
     let root = provide { std.sys.Host } { make_demo() }
     let es = provide { std.sys.Host } { scan(root) }
     let t = provide { std.sys.Host } { load_table(es[0]) }
-    let app = App { root, entries: es, sel: 0, table: t, has_table: true, sql: "SELECT name, SUM(qty) AS q FROM data GROUP BY name ORDER BY q DESC", db_for: 0, res: Res.empty(), show_res: false, cache: "/tmp/vein-test-cache-ui.db", view: 0, fix: FieldIndex.empty(), fix_for: 0, fq: "", fmask: 0, fpct: 0 }
+    let app = App { root, entries: es, sel: 0, table: t, has_table: true, sql: "SELECT name, SUM(qty) AS q FROM data GROUP BY name ORDER BY q DESC", db_for: 0, res: Res.empty(), show_res: false, cache: "/tmp/vein-test-cache-ui.db", view: 0, fix: FieldIndex.empty(), fix_for: 0, fq: "", fmask: 0, fpct: 0, fsel: "", fval: "" }
     provide { std.sys.Host } { run_sql(mut app) }
     assert app.show_res
     assert app.res.error.len() == 0
@@ -143,8 +143,37 @@ test "fields view draws one frame" {
     let es = provide { std.sys.Host } { scan("/tmp/vein-test-fields-ui") }
     let t = provide { std.sys.Host } { load_table(es[0]) }
     let ix = provide { std.sys.Host } { build_index(es[0]) }
-    let app = App { root: "/tmp/vein-test-fields-ui", entries: es, sel: 0, table: t, has_table: true, sql: "", db_for: 0, res: Res.empty(), show_res: false, cache: "/tmp/vein-test-cache-f.db", view: 1, fix: ix, fix_for: 1, fq: "user", fmask: 0, fpct: 0 }
+    let app = App { root: "/tmp/vein-test-fields-ui", entries: es, sel: 0, table: t, has_table: true, sql: "", db_for: 0, res: Res.empty(), show_res: false, cache: "/tmp/vein-test-cache-f.db", view: 1, fix: ix, fix_for: 1, fq: "user", fmask: 0, fpct: 0, fsel: "", fval: "" }
     let w = ui.Scene.open<Msg>(64, 1100.0, 700.0)
     let sh = ui.FakeShell {}
     let _ = w.step_with(app, mut sh, ui.OutlineText {}, draw)
+}
+
+test "field_sql builds column, equals and contains queries" {
+    assert field_sql("user.email", 0u8, "") == "SELECT json_extract(line, '$.user.email') AS \"user.email\", data.line FROM data WHERE json_extract(line, '$.user.email') IS NOT NULL LIMIT 100"
+    assert field_sql("score", 1u8, "5") == "SELECT json_extract(line, '$.score') AS \"score\", data.line FROM data WHERE json_extract(line, '$.score') = 5 LIMIT 100"
+    assert field_sql("name", 1u8, "O'Neil") == "SELECT json_extract(line, '$.name') AS \"name\", data.line FROM data WHERE json_extract(line, '$.name') = 'O''Neil' LIMIT 100"
+    assert field_sql("name", 2u8, "ab") == "SELECT json_extract(line, '$.name') AS \"name\", data.line FROM data WHERE json_extract(line, '$.name') LIKE '%ab%' LIMIT 100"
+    assert field_sql("items[].sku", 0u8, "") == "SELECT json_extract(e.value, '$.sku') AS \"items[].sku\", data.line FROM data, json_each(data.line, '$.items') AS e WHERE json_extract(e.value, '$.sku') IS NOT NULL LIMIT 100"
+    assert field_sql("tags[]", 1u8, "x") == "SELECT e.value AS \"tags[]\", data.line FROM data, json_each(data.line, '$.tags') AS e WHERE e.value = 'x' LIMIT 100"
+    assert field_sql("a[].b[].c", 0u8, "") == ""
+}
+
+test "json field query runs through SQL" {
+    let root = "/tmp/vein-test-fsql"
+    let _ = provide { std.sys.Host } { try { std.sys.Fs.create_dir(root)? } catch { std.sys.IoError { .. } => () } }
+    let body = "{\"id\":1,\"user\":{\"email\":\"a@x.io\"},\"items\":[{\"sku\":\"k1\"},{\"sku\":\"k2\"}]}\n{\"id\":2}\n{\"id\":3,\"user\":{\"email\":\"b@x.io\"}}\n"
+    let _ = provide { std.sys.Host } { try { std.sys.write_text("${root}/f.jsonl", body)? } catch { std.sys.IoError { .. } => () } }
+    let es = provide { std.sys.Host } { scan(root) }
+    let t = provide { std.sys.Host } { load_table(es[0]) }
+    let app = App { root, entries: es, sel: 0, table: t, has_table: true, sql: field_sql("user.email", 2u8, "b@"), db_for: 0, res: Res.empty(), show_res: false, cache: "/tmp/vein-test-cache-fsql.db", view: 0, fix: FieldIndex.empty(), fix_for: 0, fq: "", fmask: 0, fpct: 0, fsel: "", fval: "" }
+    provide { std.sys.Host } { run_sql(mut app) }
+    assert app.res.error == ""
+    assert app.res.nrows == 1
+    assert app.res.cell(0, 0) == "b@x.io"
+    app.sql = field_sql("items[].sku", 0u8, "")
+    provide { std.sys.Host } { run_sql(mut app) }
+    assert app.res.error == ""
+    assert app.res.nrows == 2
+    assert app.res.cell(1, 0) == "k2"
 }

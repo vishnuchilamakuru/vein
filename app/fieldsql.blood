@@ -1,0 +1,63 @@
+namespace vein
+
+// Turns a chosen JSON field (and an optional value filter) into a SQL query over the
+// table `data`, whose single column `line` holds one JSON record per row.
+// mode 0 = show the field as a column, 1 = value equals, 2 = value contains.
+// One `[]` level is supported (`items[].sku`); more than one returns an empty string.
+
+pub const M_COLUMN: u8 = 0
+pub const M_EQUALS: u8 = 1
+pub const M_CONTAINS: u8 = 2
+
+priv fn lit(s: str) -> str {
+    let out = "'"
+    let i: u64 = 0
+    while i < s.len() {
+        let c = s.byte(i)
+        if c == 39 { out.push("'") }
+        out.push(s[i..i + 1])
+        i = i + 1
+    }
+    out.push("'")
+    out
+}
+
+priv fn ident(s: str) -> str {
+    let out = "\""
+    let i: u64 = 0
+    while i < s.len() {
+        if s.byte(i) == 34 { out.push("\"") }
+        out.push(s[i..i + 1])
+        i = i + 1
+    }
+    out.push("\"")
+    out
+}
+
+priv fn dollar(sep: str, rest: str) -> str {
+    let o = "$"
+    o.push(sep)
+    o.push(rest)
+    o
+}
+
+pub fn field_sql(path: str, mode: u8, val: str) -> str {
+    let parts = path.split("[]")
+    if parts.len() > 2 { return "" }
+    let nested = parts.len() == 2
+    let expr = if !nested {
+        "json_extract(line, ${lit(dollar(".", path))})"
+    } else {
+        let rest = parts[1].clone()
+        if rest.len() == 0 { "e.value" } else { "json_extract(e.value, ${lit(dollar("", rest))})" }
+    }
+    let cond = if mode == M_EQUALS && val.len() > 0 {
+        if num_shape(val) != 0 { "${expr} = ${val}" } else { "${expr} = ${lit(val)}" }
+    } else if mode == M_CONTAINS && val.len() > 0 {
+        "${expr} LIKE ${lit("%${val}%")}"
+    } else {
+        "${expr} IS NOT NULL"
+    }
+    let from = if nested { "data, json_each(data.line, ${lit(dollar(".", parts[0]))}) AS e" } else { "data" }
+    "SELECT ${expr} AS ${ident(path)}, data.line FROM ${from} WHERE ${cond} LIMIT 100"
+}

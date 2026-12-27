@@ -11,7 +11,7 @@ const T_INT: u8 = 1
 const T_REAL: u8 = 2
 
 // 0 = not a number, 1 = integer shape, 2 = real shape.
-priv fn num_shape(s: str) -> u8 {
+pub fn num_shape(s: str) -> u8 {
     let n = s.len()
     if n == 0 || n > 18 { return 0 }
     let i: u64 = 0

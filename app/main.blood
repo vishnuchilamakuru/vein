@@ -25,6 +25,8 @@ pub struct App {
     fq: str,
     fmask: u8,
     fpct: u64,
+    fsel: str,
+    fval: str,
 }
 
 priv fn run_sql(mut s: App) needs { std.sys.Fs, std.sys.Clock } {
@@ -248,7 +250,7 @@ priv fn draw(s: App, mut v: ui.View<Msg>) {
 pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Clock } {
     let root = std.sys.Env.arg(0) ?? "."
     let entries = scan(root)
-    let app = App { root, entries, sel: 0, table: Table.empty(), has_table: false, sql: "", db_for: 0, res: Res.empty(), show_res: false, cache: CACHE_PATH, view: 0, fix: FieldIndex.empty(), fix_for: 0, fq: "", fmask: 0, fpct: 0 }
+    let app = App { root, entries, sel: 0, table: Table.empty(), has_table: false, sql: "", db_for: 0, res: Res.empty(), show_res: false, cache: CACHE_PATH, view: 0, fix: FieldIndex.empty(), fix_for: 0, fq: "", fmask: 0, fpct: 0, fsel: "", fval: "" }
     if app.entries.len() > 0 { open_entry(mut app, 0) }
     provide { ui.WindowHost } {
         ui.app.run("Vein", 1100.0, 700.0, app, draw, |mut s, move msg, mut cmds| {
