@@ -455,7 +455,7 @@ test "fit column: content width, clamped, table and result, saved" {
     let es = provide { std.sys.Host } { scan(root) }
     let t = provide { std.sys.Host } { load_table(es[0]) }
     let cp = "/tmp/vein-test-fit/settings.txt"
-    let app = App { root, entries: es, sel: 0, table: t, has_table: true, sql: "", db_for: 0, res: Res.empty(), show_res: false, cache: "/tmp/vein-test-cache-fit.db", view: 0, fix: FieldIndex.empty(), fix_for: 0, fq: "", fmask: 0, fpct: 0, fsel: "", fval: "", ijob: index_idle(), ion: false, gen: 0, ljob: load_idle(), lon: false, dark: false, cfg: Settings.empty(), cfg_path: cp.clone(), menu_on: false, menu_q: "", menu_sel: 0, rs_base: 0.0, settings_on: false }
+    let app = App { root, entries: es, sel: 0, table: t, has_table: true, sql: "", db_for: 0, res: Res.empty(), show_res: false, cache: "/tmp/vein-test-cache-fit.db", view: 0, fix: FieldIndex.empty(), fix_for: 0, fq: "", fmask: 0, fpct: 0, fsel: "", fval: "", ijob: index_idle(), ion: false, gen: 0, ljob: load_idle(), lon: false, qon: false, qpid: 0, qout: "", dark: false, cfg: Settings.empty(), cfg_path: cp.clone(), menu_on: false, menu_q: "", menu_sel: 0, rs_base: 0.0, settings_on: false }
     assert fit_clamp(0) == 40.0
     assert fit_clamp(4) == 50.0
     assert fit_clamp(100000) == 1200.0
@@ -499,7 +499,7 @@ test "settings page: reset clears saved widths, file and open table; palette ite
     settings_put(mut cfg, es[0].path.clone(), "300,300,300")
     settings_put(mut cfg, "/other.csv", "50")
     provide { std.sys.Host } { settings_save(cp, cfg.clone()) }
-    let app = App { root, entries: es.clone(), sel: 0, table: t, has_table: true, sql: "", db_for: 0, res: Res.empty(), show_res: false, cache: "/tmp/vein-test-cache-reset.db", view: 0, fix: FieldIndex.empty(), fix_for: 0, fq: "", fmask: 0, fpct: 0, fsel: "", fval: "", ijob: index_idle(), ion: false, gen: 0, ljob: load_idle(), lon: false, dark: true, cfg: cfg, cfg_path: cp.clone(), menu_on: false, menu_q: "", menu_sel: 0, rs_base: 0.0, settings_on: true }
+    let app = App { root, entries: es.clone(), sel: 0, table: t, has_table: true, sql: "", db_for: 0, res: Res.empty(), show_res: false, cache: "/tmp/vein-test-cache-reset.db", view: 0, fix: FieldIndex.empty(), fix_for: 0, fq: "", fmask: 0, fpct: 0, fsel: "", fval: "", ijob: index_idle(), ion: false, gen: 0, ljob: load_idle(), lon: false, qon: false, qpid: 0, qout: "", dark: true, cfg: cfg, cfg_path: cp.clone(), menu_on: false, menu_q: "", menu_sel: 0, rs_base: 0.0, settings_on: true }
     app.table.widths[1] = 999.0
     let w = ui.Scene.open<Msg>(64, 1100.0, 700.0)
     let sh = ui.FakeShell {}
