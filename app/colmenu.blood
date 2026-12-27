@@ -1,0 +1,52 @@
+namespace vein
+
+// SQL for the column menu: sort, distinct values, filter, profile of one column of `data`.
+// Modes: 0 sort ascending, 1 sort descending, 2 distinct values with counts, 3 filter equals,
+// 4 profile, 5 filter contains.
+
+pub const CM_ASC: u8 = 0
+pub const CM_DESC: u8 = 1
+pub const CM_DISTINCT: u8 = 2
+pub const CM_EQUALS: u8 = 3
+pub const CM_PROFILE: u8 = 4
+pub const CM_CONTAINS: u8 = 5
+
+// A column name as an SQL identifier: double quotes, inner quotes doubled.
+pub fn cm_ident(name: str) -> str {
+    let out = "\""
+    for i in 0..name.len() {
+        if name.byte(i) == 34u8 { out.push("\"") }
+        out.push(name[i..i + 1])
+    }
+    out.push("\"")
+    out
+}
+
+// A text value as an SQL literal: single quotes, inner quotes doubled.
+priv fn cm_lit(v: str) -> str {
+    let out = "'"
+    for i in 0..v.len() {
+        if v.byte(i) == 39u8 { out.push("'") }
+        out.push(v[i..i + 1])
+    }
+    out.push("'")
+    out
+}
+
+pub fn cm_sql(name: str, mode: u8, val: str) -> str {
+    let c = cm_ident(name)
+    if mode == CM_ASC { return "SELECT * FROM data ORDER BY ${c} LIMIT 100" }
+    if mode == CM_DESC { return "SELECT * FROM data ORDER BY ${c} DESC LIMIT 100" }
+    if mode == CM_DISTINCT {
+        return "SELECT ${c} AS value, COUNT(*) AS count FROM data GROUP BY ${c} ORDER BY COUNT(*) DESC, ${c} LIMIT 200"
+    }
+    if mode == CM_EQUALS {
+        if val.len() == 0 { return "SELECT * FROM data WHERE ${c} IS NULL OR ${c} = '' LIMIT 100" }
+        return "SELECT * FROM data WHERE ${c} = ${cm_lit(val)} LIMIT 100"
+    }
+    if mode == CM_CONTAINS {
+        let w = "%${val}%"
+        return "SELECT * FROM data WHERE ${c} LIKE ${cm_lit(w)} LIMIT 100"
+    }
+    "SELECT 'column' AS stat, ${cm_lit(name)} AS value UNION ALL SELECT 'values', COUNT(${c}) FROM data UNION ALL SELECT 'empty', COUNT(*) - COUNT(${c}) FROM data UNION ALL SELECT 'distinct values', COUNT(DISTINCT ${c}) FROM data UNION ALL SELECT 'smallest', MIN(${c}) FROM data UNION ALL SELECT 'largest', MAX(${c}) FROM data UNION ALL SELECT * FROM (SELECT 'top: ' || ${c}, COUNT(*) FROM data WHERE ${c} IS NOT NULL GROUP BY ${c} ORDER BY COUNT(*) DESC LIMIT 10)"
+}

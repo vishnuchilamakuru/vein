@@ -4,7 +4,7 @@ namespace vein
 // selected one in a virtual grid with a column header. Light theme. Usage: vein [file-or-folder]
 
 @derive(Eq, Show)
-pub enum Msg { SetKey { key: str }, SetDelim { d: u8 }, SetEnc { e: u8 }, TableStep { gen: u64 }, SelField { ix: u64 }, SetFval { text: str }, FieldSql { mode: u8 }, ShowFields, ShowRows, SetFq { text: str }, ToggleType { bit: u8 }, SetPct { pct: u64 }, Open { ix: u64 }, Wheel { dy: f32 }, Page { dir: i64 }, Home, End, Quit, SetSql { text: str }, Run, Browse, IndexStep { gen: u64 }, LoadStep { gen: u64 }, CancelJob, ToggleTheme, OpenMenu, CloseMenu, SetMq { text: str }, MenuMove { d: i64 }, MenuRun, MenuPick { ix: u64 }, ColDrag { res: bool, c: u64, kind: u8, dx: f32 }, Step { dir: i64 }, FitCol { res: bool, c: u64 }, QueryPoll { gen: u64 }, FitAll, ToggleFollow, ThemePoll, ShowSettings, HideSettings, ResetWidths, PickField { ix: u64 }, OpenPath { path: str } }
+pub enum Msg { PickCol { c: u64 }, ColSql { mode: u8 }, SetKey { key: str }, SetDelim { d: u8 }, SetEnc { e: u8 }, TableStep { gen: u64 }, SelField { ix: u64 }, SetFval { text: str }, FieldSql { mode: u8 }, ShowFields, ShowRows, SetFq { text: str }, ToggleType { bit: u8 }, SetPct { pct: u64 }, Open { ix: u64 }, Wheel { dy: f32 }, Page { dir: i64 }, Home, End, Quit, SetSql { text: str }, Run, Browse, IndexStep { gen: u64 }, LoadStep { gen: u64 }, CancelJob, ToggleTheme, OpenMenu, CloseMenu, SetMq { text: str }, MenuMove { d: i64 }, MenuRun, MenuPick { ix: u64 }, ColDrag { res: bool, c: u64, kind: u8, dx: f32 }, Step { dir: i64 }, FitCol { res: bool, c: u64 }, QueryPoll { gen: u64 }, FitAll, ToggleFollow, ThemePoll, ShowSettings, HideSettings, ResetWidths, PickField { ix: u64 }, OpenPath { path: str } }
 
 pub struct App {
     root: str,
@@ -46,7 +46,7 @@ pub struct App {
     menu_q: str,
     menu_sel: u64,
     rs_base: f32,
-    settings_on: bool, tpoll: bool,
+    settings_on: bool, tpoll: bool, cmc: u64,
 }
 
 priv fn run_sql(mut s: App) needs { std.sys.Fs, std.sys.Clock } {
@@ -115,6 +115,7 @@ priv fn open_with(mut s: App, ix: u64, delim: u8, enc: u8, key: str) needs { std
     s.ov_delim = delim
     s.ov_enc = enc
     s.ov_key = key.clone()
+    s.cmc = 0
     stop_query(mut s)
     s.sel = ix
     s.db_for = 0
@@ -317,7 +318,10 @@ priv fn draw_head(mut v: ui.View<Msg>, names: Vec<str>, widths: Vec<f32>, is_res
     v.row("hdr", ui.Box { h: .Fixed(ROW_H), align: .Center }) { mut v =>
         for c in 0..names.len() {
             v.row_ix(c, ui.Box { w: .Fixed(widths[c]), h: .Fill, align: .Center }) { mut v =>
-                v.row("tc", ui.Box { w: .Fill, justify: if kinds[c] == 1u8 || kinds[c] == 2u8 { ui.Justify.End } else { ui.Justify.Start } }) { mut v => v.text("t", names[c].clone(), st_head) }
+                v.row("tc", ui.Box { w: .Fill, justify: if kinds[c] == 1u8 || kinds[c] == 2u8 { ui.Justify.End } else { ui.Justify.Start } }) { mut v =>
+                    if !is_res { v.on_click(Msg.PickCol { c }) }
+                    v.text("t", names[c].clone(), st_head)
+                }
                 v.col("grip", ui.Box { w: .Fixed(6.0), h: .Fill, style: st_grip }) { mut v =>
                     v.on_drag({ ev =>
                         let k: u8 = match ev.kind { .Start => 0, .Move => 1, _ => 2 }
@@ -493,6 +497,9 @@ priv fn draw(s: App, mut v: ui.View<Msg>) {
     let st_item = v.style(ui.Style { pad: ui.Insets.xy(8.0, 6.0), radius: 6.0, hover_bg: .Some(p.sel) })
     let st_item_on = v.style(ui.Style { pad: ui.Insets.xy(8.0, 6.0), radius: 6.0, bg: .Some(p.sel) })
     let st_colrow = v.style(ui.Style { pad: ui.Insets.xy(8.0, 4.0), radius: 6.0, hover_bg: .Some(p.sel) })
+    let st_colrow_on = v.style(ui.Style { pad: ui.Insets.xy(8.0, 4.0), radius: 6.0, bg: .Some(p.sel) })
+    let st_cm = v.style(ui.Style { pad: ui.Insets.xy(16.0, 4.0), bg: .Some(p.panel) })
+    let st_cmname = v.style(ui.Style { color: .Some(p.ink), font: kit_ui_bold(12.5) })
     let st_banner = v.style(ui.Style { bg: .Some(p.sel), color: .Some(p.ink), font: kit_ui(11.5), pad: ui.Insets.xy(16.0, 5.0) })
     let st_gap = v.style(ui.Style { pad: ui.Insets.all(12.0) })
     let st_bar = v.style(ui.Style { pad: ui.Insets.xy(0.0, 0.0) })
@@ -537,7 +544,8 @@ priv fn draw(s: App, mut v: ui.View<Msg>) {
                     v.scroll("cols", ui.Box { h: .Fill, gap: 1.0 }) { mut v =>
                         let nc = if names.len() > 80 { 80 } else { names.len() }
                         for c in 0..nc {
-                            v.row_ix(c, ui.Box { align: .Center, style: st_colrow }) { mut v =>
+                            v.row_ix(c, ui.Box { align: .Center, style: if s.cmc == c + 1 && !s.show_res { st_colrow_on } else { st_colrow } }) { mut v =>
+                                if !s.show_res { v.on_click(Msg.PickCol { c }) }
                                 v.col("n", ui.Box { w: .Fill }) { mut v => v.text("t", names[c].clone(), st_name) }
                                 kit_tag(mut v, p, "k", kind_tag_text(kinds[c]))
                             }
@@ -586,6 +594,19 @@ priv fn draw(s: App, mut v: ui.View<Msg>) {
                             chip(mut v, p, "qcancel", "Cancel", false, Msg.CancelJob)
                         }
                         if s.show_res { chip(mut v, p, "back", "Back to table", false, Msg.Browse) }
+                    }
+                    if s.cmc > 0 && s.cmc <= t.names.len() {
+                        v.row("cmenu", ui.Box { h: .Fixed(40.0), gap: 6.0, align: .Center, style: st_cm }) { mut v =>
+                            v.col("cn", ui.Box { w: .Hug }) { mut v => v.text("t", "Column  ${t.names[s.cmc - 1]}", st_cmname) }
+                            chip(mut v, p, "c0", "Sort ascending", false, Msg.ColSql { mode: 0u8 })
+                            chip(mut v, p, "c1", "Sort descending", false, Msg.ColSql { mode: 1u8 })
+                            chip(mut v, p, "c2", "Distinct values", false, Msg.ColSql { mode: 2u8 })
+                            chip(mut v, p, "c4", "Profile", false, Msg.ColSql { mode: 4u8 })
+                            v.field("cv", "value", s.fval, ui.FieldSpec { w: .Fixed(150.0), h: .Fixed(28.0), style: st_in }, |move text| Msg.SetFval { text })
+                            chip(mut v, p, "c3", "Equals", false, Msg.ColSql { mode: 3u8 })
+                            chip(mut v, p, "c5", "Contains", false, Msg.ColSql { mode: 5u8 })
+                            chip(mut v, p, "cx", "Close", false, Msg.PickCol { c: s.cmc - 1 })
+                        }
                     }
                     if s.show_res && s.res.error.len() > 0 {
                         v.text("sqlerr", s.res.error, st_pad)
@@ -678,7 +699,7 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Cloc
     let cfg_path = settings_path()
     let cfg = settings_load(cfg_path.clone())
     let start_dark = if cfg.follow { os_dark() ?? cfg.dark } else { cfg.dark }
-    let app = App { root, entries, sel: 0, table: Table.empty(), has_table: false, sql: "", db_for: 0, res: Res.empty(), show_res: false, cache: my_cache.clone(), view: 0, fix: FieldIndex.empty(), fix_for: 0, fq: "", fmask: 0, fpct: 0, fsel: "", fval: "", ijob: index_idle(), ion: false, tjob: table_idle(), ov_delim: 0u8, ov_enc: 0u8, ov_key: "", ton: false, tsched: false, gen: 0, ljob: load_idle(), lon: false, qon: false, qpid: 0, qout: "${my_cache}.q.out", dark: start_dark, cfg: cfg.clone(), cfg_path, menu_on: false, menu_q: "", menu_sel: 0, rs_base: 0.0, settings_on: false, tpoll: false }
+    let app = App { root, entries, sel: 0, table: Table.empty(), has_table: false, sql: "", db_for: 0, res: Res.empty(), show_res: false, cache: my_cache.clone(), view: 0, fix: FieldIndex.empty(), fix_for: 0, fq: "", fmask: 0, fpct: 0, fsel: "", fval: "", ijob: index_idle(), ion: false, tjob: table_idle(), ov_delim: 0u8, ov_enc: 0u8, ov_key: "", ton: false, tsched: false, gen: 0, ljob: load_idle(), lon: false, qon: false, qpid: 0, qout: "${my_cache}.q.out", dark: start_dark, cfg: cfg.clone(), cfg_path, menu_on: false, menu_q: "", menu_sel: 0, rs_base: 0.0, settings_on: false, tpoll: false, cmc: 0 }
     if app.entries.len() > 0 { open_entry(mut app, 0) }
     let cache_path = app.cache.clone()
     let code = provide { ui.WindowHost } {
@@ -702,6 +723,18 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Cloc
                 Msg.ShowRows => { s.view = 0 },
                 Msg.SelField { ix } => { s.fsel = s.fix.fields[ix].path.clone() },
                 Msg.SetFval { text } => { s.fval = text },
+                Msg.PickCol { c } => { s.cmc = if s.cmc == c + 1 { 0 } else { c + 1 } },
+                Msg.ColSql { mode } => {
+                    if s.cmc > 0 && s.cmc <= s.table.names.len() {
+                        if s.table.error.len() > 0 {
+                            s.res = Res.failed("This file is too big to query with SQL.")
+                            s.show_res = true
+                        } else {
+                            s.sql = cm_sql(s.table.names[s.cmc - 1].clone(), mode, s.fval.clone())
+                            start_run(mut s, mut cmds)
+                        }
+                    }
+                },
                 Msg.FieldSql { mode } => {
                     let q = if mode == 4 {
                         let ft = field_of(s.fix.clone(), s.fsel.clone())
