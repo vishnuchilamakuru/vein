@@ -198,6 +198,7 @@ priv fn draw_fields(s: App, mut v: ui.View<Msg>) {
             chip(mut v, p, "a0", "Show as column", false, Msg.FieldSql { mode: 0 })
             chip(mut v, p, "a1", "Where equals", false, Msg.FieldSql { mode: 1 })
             chip(mut v, p, "a2", "Where contains", false, Msg.FieldSql { mode: 2 })
+            chip(mut v, p, "a3", "Where in range (a..b)", false, Msg.FieldSql { mode: 3 })
         }
     } else {
         v.text("shint", "Click a field to show it as a column or filter on its value.", st_muted)
@@ -555,7 +556,7 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Cloc
                         s.show_res = true
                         s.view = 0
                     } else if q.len() == 0 {
-                        s.res = Res.failed("This path has more than one array level; query it by hand in SQL.")
+                        s.res = Res.failed("This path has more than 4 array levels; query it by hand in SQL.")
                         s.show_res = true
                         s.view = 0
                     } else {

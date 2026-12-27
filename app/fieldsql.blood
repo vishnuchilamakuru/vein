@@ -3,11 +3,14 @@ namespace vein
 // Turns a chosen JSON field (and an optional value filter) into a SQL query over the
 // table `data`, whose single column `line` holds one JSON record per row.
 // mode 0 = show the field as a column, 1 = value equals, 2 = value contains.
-// One `[]` level is supported (`items[].sku`); more than one returns an empty string.
+// Up to 4 `[]` levels are supported (`items[].parts[].sku`); more than that returns an empty string.
+// mode 3 = value in a range written "lo..hi", "lo.." or "..hi" (numbers or ISO dates).
 
 pub const M_COLUMN: u8 = 0
 pub const M_EQUALS: u8 = 1
 pub const M_CONTAINS: u8 = 2
+pub const M_RANGE: u8 = 3
+const MAX_LEVELS: u64 = 4
 
 priv fn lit(s: str) -> str {
     let out = "'"
@@ -41,23 +44,69 @@ priv fn dollar(sep: str, rest: str) -> str {
     o
 }
 
+// Where the first ".." sits in `val`, or the length when there is none.
+priv fn dots_at(val: str) -> u64 {
+    let i: u64 = 0
+    while i + 1 < val.len() {
+        if val.byte(i) == 46 && val.byte(i + 1) == 46 { return i }
+        i = i + 1
+    }
+    val.len()
+}
+
+// A bound as a SQL value: bare when it is a number, quoted text otherwise (ISO dates compare as text).
+priv fn bound(v: str) -> str {
+    if num_shape(v) != 0 { v } else { lit(v) }
+}
+
+// Range condition for "lo..hi", "lo.." (at least lo) or "..hi" (at most hi); None-like empty string
+// when neither bound is given.
+priv fn range_cond(expr: str, val: str) -> str {
+    let at = dots_at(val)
+    if at == val.len() { return "" }
+    let lo = val[0..at].trim()
+    let hi = val[at + 2..val.len()].trim()
+    if lo.len() > 0 && hi.len() > 0 { "${expr} >= ${bound(lo)} AND ${expr} <= ${bound(hi)}" }
+    else if lo.len() > 0 { "${expr} >= ${bound(lo)}" }
+    else if hi.len() > 0 { "${expr} <= ${bound(hi)}" }
+    else { "" }
+}
+
 pub fn field_sql(path: str, mode: u8, val: str) -> str {
     let parts = path.split("[]")
-    if parts.len() > 2 { return "" }
-    let nested = parts.len() == 2
+    if parts.len() > MAX_LEVELS + 1 { return "" }
+    let nested = parts.len() >= 2
+    let n = parts.len() - 1
+    // one level keeps the alias `e`; deeper paths use e1, e2, ... (each level reads the one before)
+    let last = if n == 1 { "e" } else { "e${n}" }
+    let tail = parts[n].clone()
     let expr = if !nested {
         "json_extract(line, ${lit(dollar(".", path))})"
+    } else if tail.len() == 0 {
+        "${last}.value"
     } else {
-        let rest = parts[1].clone()
-        if rest.len() == 0 { "e.value" } else { "json_extract(e.value, ${lit(dollar("", rest))})" }
+        "json_extract(${last}.value, ${lit(dollar("", tail))})"
     }
     let cond = if mode == M_EQUALS && val.len() > 0 {
         if num_shape(val) != 0 { "${expr} = ${val}" } else { "${expr} = ${lit(val)}" }
     } else if mode == M_CONTAINS && val.len() > 0 {
         "${expr} LIKE ${lit("%${val}%")}"
+    } else if mode == M_RANGE && range_cond(expr.clone(), val.clone()).len() > 0 {
+        range_cond(expr.clone(), val.clone())
     } else {
         "${expr} IS NOT NULL"
     }
-    let from = if nested { "data, json_each(data.line, ${lit(dollar(".", parts[0]))}) AS e" } else { "data" }
+    let from = if !nested { "data" } else {
+        let f = "data"
+        for k in 0..n {
+            let al = if n == 1 { "e" } else { "e${k + 1}" }
+            let src = if k == 0 { "data.line" } else { "e${k}.value" }
+            let sub = parts[k].clone()
+            let sub_path = if k == 0 { dollar(".", sub.clone()) } else { dollar("", sub.clone()) }
+            let has_path = if k == 0 { sub.len() > 0 } else { sub.len() > 0 }
+            f = if has_path { "${f}, json_each(${src}, ${lit(sub_path)}) AS ${al}" } else { "${f}, json_each(${src}) AS ${al}" }
+        }
+        f
+    }
     "SELECT ${expr} AS ${ident(path)}, data.line FROM ${from} WHERE ${cond} LIMIT 100"
 }

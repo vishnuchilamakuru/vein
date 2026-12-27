@@ -158,7 +158,16 @@ test "field_sql builds column, equals and contains queries" {
     assert field_sql("name", 2u8, "ab") == "SELECT json_extract(line, '$.name') AS \"name\", data.line FROM data WHERE json_extract(line, '$.name') LIKE '%ab%' LIMIT 100"
     assert field_sql("items[].sku", 0u8, "") == "SELECT json_extract(e.value, '$.sku') AS \"items[].sku\", data.line FROM data, json_each(data.line, '$.items') AS e WHERE json_extract(e.value, '$.sku') IS NOT NULL LIMIT 100"
     assert field_sql("tags[]", 1u8, "x") == "SELECT e.value AS \"tags[]\", data.line FROM data, json_each(data.line, '$.tags') AS e WHERE e.value = 'x' LIMIT 100"
-    assert field_sql("a[].b[].c", 0u8, "") == ""
+    assert field_sql("a[].b[].c", 0u8, "") == "SELECT json_extract(e2.value, '$.c') AS \"a[].b[].c\", data.line FROM data, json_each(data.line, '$.a') AS e1, json_each(e1.value, '$.b') AS e2 WHERE json_extract(e2.value, '$.c') IS NOT NULL LIMIT 100"
+    assert field_sql("m[][]", 1u8, "7") == "SELECT e2.value AS \"m[][]\", data.line FROM data, json_each(data.line, '$.m') AS e1, json_each(e1.value) AS e2 WHERE e2.value = 7 LIMIT 100"
+    assert field_sql("a[].b[].c[].d[].e[].f", 0u8, "") == ""
+    // range: both bounds, only a lower bound, only an upper bound, text bounds, no bound at all
+    assert field_sql("n", 3u8, "10..20") == "SELECT json_extract(line, '$.n') AS \"n\", data.line FROM data WHERE json_extract(line, '$.n') >= 10 AND json_extract(line, '$.n') <= 20 LIMIT 100"
+    assert field_sql("n", 3u8, "1.5..") == "SELECT json_extract(line, '$.n') AS \"n\", data.line FROM data WHERE json_extract(line, '$.n') >= 1.5 LIMIT 100"
+    assert field_sql("n", 3u8, "..9") == "SELECT json_extract(line, '$.n') AS \"n\", data.line FROM data WHERE json_extract(line, '$.n') <= 9 LIMIT 100"
+    assert field_sql("d", 3u8, "2024-01-01..2024-12-31") == "SELECT json_extract(line, '$.d') AS \"d\", data.line FROM data WHERE json_extract(line, '$.d') >= '2024-01-01' AND json_extract(line, '$.d') <= '2024-12-31' LIMIT 100"
+    assert field_sql("n", 3u8, "..") == field_sql("n", 0u8, "")
+    assert field_sql("n", 3u8, "5") == field_sql("n", 0u8, "")
 }
 
 test "json field query runs through SQL" {
@@ -180,6 +189,42 @@ test "json field query runs through SQL" {
     assert app.res.error == ""
     assert app.res.nrows == 2
     assert app.res.cell(1, 0) == "k2"
+}
+
+test "nested array levels and range filters run through SQL" {
+    let root = "/tmp/vein-test-fsql2"
+    let _ = provide { std.sys.Host } { try { std.sys.Fs.create_dir(root)? } catch { std.sys.IoError { .. } => () } }
+    let body = "{\"id\":1,\"order\":{\"lines\":[{\"parts\":[{\"sku\":\"p1\",\"qty\":2},{\"sku\":\"p2\",\"qty\":9}]},{\"parts\":[{\"sku\":\"p3\",\"qty\":30}]}]},\"day\":\"2024-03-05\",\"n\":4}\n{\"id\":2,\"day\":\"2023-11-20\",\"n\":15}\n{\"id\":3,\"day\":\"2024-07-01\",\"n\":25}\n"
+    let _ = provide { std.sys.Host } { try { std.sys.write_text("${root}/f.jsonl", body)? } catch { std.sys.IoError { .. } => () } }
+    let es = provide { std.sys.Host } { scan(root) }
+    let t = provide { std.sys.Host } { load_table(es[0]) }
+    let app = App { root, entries: es, sel: 0, table: t, has_table: true, sql: "", db_for: 0, res: Res.empty(), show_res: false, cache: "/tmp/vein-test-cache-fsql2.db", view: 0, fix: FieldIndex.empty(), fix_for: 0, fq: "", fmask: 0, fpct: 0, fsel: "", fval: "", ijob: index_idle(), ion: false, gen: 0, ljob: load_idle(), lon: false, qon: false, qpid: 0, qout: "", dark: false, cfg: Settings.empty(), cfg_path: "", menu_on: false, menu_q: "", menu_sel: 0, rs_base: 0.0, settings_on: false, tpoll: false }
+    provide { std.sys.Host } { let _ = build_db(app.table, app.cache) }
+    app.db_for = 1
+    // two array levels: three parts in all
+    app.sql = field_sql("order.lines[].parts[].sku", 0u8, "")
+    provide { std.sys.Host } { run_sql(mut app) }
+    assert app.res.error == ""
+    assert app.res.nrows == 3
+    assert app.res.cell(2, 0) == "p3"
+    // a range on the nested quantity: 5..20 keeps only p2
+    app.sql = field_sql("order.lines[].parts[].qty", 3u8, "5..20")
+    provide { std.sys.Host } { run_sql(mut app) }
+    assert app.res.error == ""
+    assert app.res.nrows == 1
+    assert app.res.cell(0, 0) == "9"
+    // numeric range on a top-level field: n between 10 and 30 keeps ids 2 and 3
+    app.sql = field_sql("n", 3u8, "10..30")
+    provide { std.sys.Host } { run_sql(mut app) }
+    assert app.res.nrows == 2
+    // open-ended
+    app.sql = field_sql("n", 3u8, "20..")
+    provide { std.sys.Host } { run_sql(mut app) }
+    assert app.res.nrows == 1
+    // date range as text
+    app.sql = field_sql("day", 3u8, "2024-01-01..2024-12-31")
+    provide { std.sys.Host } { run_sql(mut app) }
+    assert app.res.nrows == 2
 }
 
 test "pretty-printed json array and single object become records" {
