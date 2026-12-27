@@ -108,26 +108,49 @@ priv fn junwrap_at(d: [u8], at: u64) -> u64 {
     if arrays == 1 && arr_ok { arr_at } else { d.len() }
 }
 
-pub fn json_lines(d: [u8]) -> Vec<u8> {
-    let out: Vec<u8> = Vec.new()
-    let i = jskip(d, 0)
-    if i >= d.len() { return out }
-    if d[i] == 123 {
-        let w = junwrap_at(d, i)
-        if w < d.len() { i = w }
-    }
-    if d[i] == 91 {
-        i = jskip(d, i + 1)
-        while i < d.len() {
-            if d[i] == 93 { break }
-            if d[i] == 44 { i = jskip(d, i + 1); continue }
-            let e = jvalue_end(d, i)
-            jpush_flat(mut out, d, i, e)
-            i = jskip(d, e)
+// Where a .json to JSON-lines conversion stands: mode 0 not opened, 1 inside the array,
+// 2 a single value, 3 finished; `pos` is the next byte to read.
+pub struct JlState {
+    mode: u8,
+    pos: u64,
+}
+
+pub fn jl_new() -> JlState { JlState { mode: 0u8, pos: 0 } }
+
+// Convert about `lim` more bytes of `d` into lines appended to `out`. Call until `st.mode == 3`.
+pub fn jl_step(d: [u8], mut st: JlState, mut out: Vec<u8>, lim: u64) {
+    if st.mode == 3u8 { return }
+    if st.mode == 0u8 {
+        let i = jskip(d, 0)
+        if i >= d.len() { st.mode = 3u8; return }
+        if d[i] == 123 {
+            let w = junwrap_at(d, i)
+            if w < d.len() { i = w }
         }
-    } else {
+        if d[i] == 91 { st.mode = 1u8; st.pos = jskip(d, i + 1) } else { st.mode = 2u8; st.pos = i }
+    }
+    if st.mode == 2u8 {
+        let e = jvalue_end(d, st.pos)
+        jpush_flat(mut out, d, st.pos, e)
+        st.mode = 3u8
+        return
+    }
+    let start = st.pos
+    let i = st.pos
+    while i < d.len() && i - start < lim {
+        if d[i] == 93 { st.mode = 3u8; st.pos = i; return }
+        if d[i] == 44 { i = jskip(d, i + 1); continue }
         let e = jvalue_end(d, i)
         jpush_flat(mut out, d, i, e)
+        i = jskip(d, e)
     }
+    st.pos = i
+    if i >= d.len() { st.mode = 3u8 }
+}
+
+pub fn json_lines(d: [u8]) -> Vec<u8> {
+    let out: Vec<u8> = Vec.new()
+    let st = jl_new()
+    while st.mode != 3u8 { jl_step(d, mut st, mut out, 1073741824) }
     out
 }

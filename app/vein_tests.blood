@@ -873,3 +873,56 @@ test "csv overrides: UTF-16 from a byte order mark or by choice, and a chosen de
     // palette lists the CSV commands
     assert pal_csv_items().len() == 10
 }
+
+test "conversions run in slices: Latin-1, UTF-16 and .json give the same table, and the .json index matches" {
+    let root = "/tmp/vein-test-convslices"
+    let _ = provide { std.sys.Host } { try { std.sys.Fs.create_dir(root)? } catch { std.sys.IoError { .. } => () } }
+    let le = utf16_bytes("a;b\n1;2\n3;4\n", false, true)
+    let be = utf16_bytes("a;b\n1;2\n3;4\n", true, false)
+    let _ = provide { std.sys.Host } { try { std.sys.Fs.write("${root}/le.csv", le)? } catch { std.sys.IoError { .. } => () } }
+    let _ = provide { std.sys.Host } { try { std.sys.Fs.write("${root}/be.csv", be)? } catch { std.sys.IoError { .. } => () } }
+    let lat: Vec<u8> = Vec.new()
+    push_str_bytes(mut lat, "name,city\nx,caf")
+    lat.push(233u8)
+    push_str_bytes(mut lat, "\ny,na")
+    lat.push(239u8)
+    push_str_bytes(mut lat, "ve\n")
+    let _ = provide { std.sys.Host } { try { std.sys.Fs.write("${root}/lat.csv", lat)? } catch { std.sys.IoError { .. } => () } }
+    let js = "{\"meta\":1,\"data\":[{\"a\":1,\"n\":{\"x\":\"p\"}},{\"a\":2},{\"a\":3,\"s\":[1,2,3]},{\"a\":4}]}"
+    let _ = provide { std.sys.Host } { try { std.sys.write_text("${root}/d.json", js)? } catch { std.sys.IoError { .. } => () } }
+    let es = provide { std.sys.Host } { scan(root) }
+    assert es.len() == 4
+    for k in 0..es.len() {
+        let enc: u8 = if es[k].name == "be.csv" { 4u8 } else { 0u8 }
+        let wj = provide { std.sys.Host } { table_begin_over(es[k].clone(), 0u8, enc) }
+        while !wj.done { provide { std.sys.Host } { table_step(mut wj) } }
+        let whole = table_finish(mut wj)
+        let sj = provide { std.sys.Host } { table_begin_over(es[k].clone(), 0u8, enc) }
+        sj.chunk = 7
+        sj.lim = 5
+        let steps: u64 = 0
+        let last: u64 = 0
+        while !sj.done {
+            provide { std.sys.Host } { table_step(mut sj) }
+            steps = steps + 1
+            assert table_pct(sj) < 100 && table_pct(sj) >= last
+            last = table_pct(sj)
+        }
+        let sliced = table_finish(mut sj)
+        assert steps > 6
+        assert same_table(whole, sliced)
+        assert sliced.rows() >= 2
+    }
+    // the .json file is index in slices and ends with the same fields as the one-go index
+    let dj = es[1]
+    assert dj.name == "d.json"
+    let whole_ix = provide { std.sys.Host } { build_index(dj.clone()) }
+    let ij = provide { std.sys.Host } { index_begin(dj.clone()) }
+    ij.jlim = 5
+    let isteps: u64 = 0
+    while !ij.done { provide { std.sys.Host } { index_step(mut ij) }; isteps = isteps + 1 }
+    let sliced_ix = provide { std.sys.Host } { index_finish(ij) }
+    assert isteps > 2
+    assert sliced_ix.records == 4 && whole_ix.records == 4
+    assert sliced_ix.fields.len() == whole_ix.fields.len()
+}
