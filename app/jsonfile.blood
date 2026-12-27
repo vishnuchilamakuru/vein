@@ -60,10 +60,62 @@ priv fn jpush_flat(mut out: Vec<u8>, d: [u8], s: u64, e: u64) {
     out.push(10u8)
 }
 
+priv fn jwrapper_key(k: [u8]) -> bool {
+    let names: [str; 9] = ["data", "results", "records", "rows", "entries", "hits", "list", "documents", "result"]
+    for n in 0..9 {
+        let w = names[n]
+        if w.len() == k.len() {
+            let same = true
+            for i in 0..k.len() { if k[i] != w.byte(i) { same = false } }
+            if same { return true }
+        }
+    }
+    false
+}
+
+// For `{"data": [{...}, ...]}`: the start of the array when the object has exactly one member
+// whose value is an array of objects, and that member is the only one or has a common wrapper
+// name. Returns d.len() when the object is an ordinary record.
+priv fn junwrap_at(d: [u8], at: u64) -> u64 {
+    let members: u64 = 0
+    let arrays: u64 = 0
+    let arr_at: u64 = d.len()
+    let arr_ok = false
+    let i = jskip(d, at + 1)
+    while i < d.len() {
+        if d[i] == 125 { break }
+        if d[i] == 44 { i = jskip(d, i + 1); continue }
+        if d[i] != 34 { return d.len() }
+        let ke = jvalue_end(d, i)
+        let ks = i + 1
+        let kend = if ke > ks { ke - 1 } else { ks }
+        i = jskip(d, ke)
+        if i >= d.len() || d[i] != 58 { return d.len() }
+        i = jskip(d, i + 1)
+        if i >= d.len() { return d.len() }
+        let ve = jvalue_end(d, i)
+        members = members + 1
+        if d[i] == 91 {
+            let f = jskip(d, i + 1)
+            if f < d.len() && d[f] == 123 {
+                arrays = arrays + 1
+                arr_at = i
+                arr_ok = members == 1 || jwrapper_key(d[ks..kend])
+            }
+        }
+        i = jskip(d, ve)
+    }
+    if arrays == 1 && arr_ok { arr_at } else { d.len() }
+}
+
 pub fn json_lines(d: [u8]) -> Vec<u8> {
     let out: Vec<u8> = Vec.new()
     let i = jskip(d, 0)
     if i >= d.len() { return out }
+    if d[i] == 123 {
+        let w = junwrap_at(d, i)
+        if w < d.len() { i = w }
+    }
     if d[i] == 91 {
         i = jskip(d, i + 1)
         while i < d.len() {

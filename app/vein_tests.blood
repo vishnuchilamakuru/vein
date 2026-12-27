@@ -302,3 +302,26 @@ test "command palette filters items and draws a frame" {
     let sh = ui.FakeShell {}
     let _ = w.step_with(app, mut sh, ui.OutlineText {}, draw)
 }
+
+priv fn count_lines(s: str) -> u64 {
+    let v: Vec<u8> = Vec.new()
+    push_str_bytes(mut v, s)
+    let out = json_lines(v.view_of())
+    let n: u64 = 0
+    for i in 0..out.len() { if out[i] == 10u8 { n = n + 1 } }
+    n
+}
+
+test "json objects that wrap a record array are unwrapped" {
+    assert count_lines("{\"data\":[{\"a\":1},{\"a\":2}],\"total\":2}") == 2
+    assert count_lines("{\"stuff\":[{\"a\":1},{\"a\":2}]}") == 2
+    assert count_lines("{\"meta\":{\"n\":1},\"results\":[{\"a\":1},{\"a\":2},{\"a\":3}]}") == 3
+    // an ordinary record with one array field stays one record
+    assert count_lines("{\"id\":1,\"items\":[{\"s\":1},{\"s\":2}]}") == 1
+    // two candidate arrays: ambiguous, keep as one record
+    assert count_lines("{\"data\":[{\"a\":1}],\"items\":[{\"b\":1}]}") == 1
+    // arrays of plain values are not records
+    assert count_lines("{\"data\":[1,2,3]}") == 1
+    // top-level array unchanged
+    assert count_lines("[{\"a\":1},{\"a\":2}]") == 2
+}
