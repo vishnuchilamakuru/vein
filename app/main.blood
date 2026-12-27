@@ -4,7 +4,7 @@ namespace vein
 // selected one in a virtual grid with a column header. Light theme. Usage: vein [file-or-folder]
 
 @derive(Eq, Show)
-pub enum Msg { SelField { ix: u64 }, SetFval { text: str }, FieldSql { mode: u8 }, ShowFields, ShowRows, SetFq { text: str }, ToggleType { bit: u8 }, SetPct { pct: u64 }, Open { ix: u64 }, Wheel { dy: f32 }, Page { dir: i64 }, Home, End, Quit, SetSql { text: str }, Run, Browse, IndexStep { gen: u64 }, LoadStep { gen: u64 }, CancelJob, ToggleTheme, OpenMenu, CloseMenu, SetMq { text: str }, MenuMove { d: i64 }, MenuRun, MenuPick { ix: u64 }, ColDrag { res: bool, c: u64, kind: u8, dx: f32 }, Step { dir: i64 }, FitCol { res: bool, c: u64 }, QueryPoll { gen: u64 }, FitAll, ToggleFollow, ThemePoll, ShowSettings, HideSettings, ResetWidths, PickField { ix: u64 }, OpenPath { path: str } }
+pub enum Msg { TableStep { gen: u64 }, SelField { ix: u64 }, SetFval { text: str }, FieldSql { mode: u8 }, ShowFields, ShowRows, SetFq { text: str }, ToggleType { bit: u8 }, SetPct { pct: u64 }, Open { ix: u64 }, Wheel { dy: f32 }, Page { dir: i64 }, Home, End, Quit, SetSql { text: str }, Run, Browse, IndexStep { gen: u64 }, LoadStep { gen: u64 }, CancelJob, ToggleTheme, OpenMenu, CloseMenu, SetMq { text: str }, MenuMove { d: i64 }, MenuRun, MenuPick { ix: u64 }, ColDrag { res: bool, c: u64, kind: u8, dx: f32 }, Step { dir: i64 }, FitCol { res: bool, c: u64 }, QueryPoll { gen: u64 }, FitAll, ToggleFollow, ThemePoll, ShowSettings, HideSettings, ResetWidths, PickField { ix: u64 }, OpenPath { path: str } }
 
 pub struct App {
     root: str,
@@ -27,6 +27,9 @@ pub struct App {
     fval: str,
     ijob: IndexJob,
     ion: bool,
+    tjob: TableJob,
+    ton: bool,
+    tsched: bool,
     gen: u64,
     ljob: LoadJob,
     lon: bool,
@@ -98,7 +101,10 @@ priv fn start_run(mut s: App, mut cmds: ui.Cmds<Msg>) needs { std.sys.Fs, std.sy
     cmds.after(std.time.Duration { ns: 1000000 }, Msg.LoadStep { gen: s.gen })
 }
 
-priv fn open_entry(mut s: App, ix: u64) needs { std.sys.Fs, std.sys.Process } {
+// Files up to this size load in one go; bigger ones load in slices so the window stays alive.
+const SYNC_LOAD: u64 = 8388608
+
+priv fn open_entry(mut s: App, ix: u64) needs { std.sys.Fs, std.sys.Process, std.sys.Clock } {
     if ix >= s.entries.len() { return }
     stop_query(mut s)
     s.sel = ix
@@ -114,8 +120,24 @@ priv fn open_entry(mut s: App, ix: u64) needs { std.sys.Fs, std.sys.Process } {
     s.ion = false
     s.lon = false
     s.gen = s.gen + 1
-    s.table = load_table(s.entries[ix])
+    s.tsched = false
+    s.table = Table.empty()
+    s.has_table = false
+    s.tjob = table_begin(s.entries[ix].clone())
+    s.ton = true
+    if s.entries[ix].size <= SYNC_LOAD || s.tjob.done {
+        while !s.tjob.done { table_step(mut s.tjob) }
+        open_done(mut s)
+    }
+}
+
+// The table is built: show it, remember the file, apply saved column widths.
+priv fn open_done(mut s: App) needs { std.sys.Fs } {
+    s.table = table_finish(mut s.tjob)
+    s.tjob = table_idle()
+    s.ton = false
     s.has_table = true
+    let ix = s.sel
     settings_recent_add(mut s.cfg, s.entries[ix].path.clone())
     settings_save(s.cfg_path.clone(), s.cfg.clone())
     // saved column widths apply only when the column count still matches
@@ -438,7 +460,10 @@ priv fn draw(s: App, mut v: ui.View<Msg>) {
                     chip(mut v, p, "fields", "Fields", s.view == 1, Msg.ShowFields)
                 }
             }
-            if !s.has_table {
+            if s.ton {
+                v.text("tl", "Loading ${s.entries[s.sel].name}... ${table_pct(s.tjob)}%", st_pad)
+                chip(mut v, p, "tcancel", "Cancel", false, Msg.CancelJob)
+            } else if !s.has_table {
                 v.text("empty", "No eligible files here. Vein opens CSV, TSV, JSON, JSONL and Markdown.", st_pad)
             } else if s.view == 1 {
                 draw_fields(s, mut v)
@@ -526,7 +551,7 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Cloc
     let cfg_path = settings_path()
     let cfg = settings_load(cfg_path.clone())
     let start_dark = if cfg.follow { os_dark() ?? cfg.dark } else { cfg.dark }
-    let app = App { root, entries, sel: 0, table: Table.empty(), has_table: false, sql: "", db_for: 0, res: Res.empty(), show_res: false, cache: CACHE_PATH, view: 0, fix: FieldIndex.empty(), fix_for: 0, fq: "", fmask: 0, fpct: 0, fsel: "", fval: "", ijob: index_idle(), ion: false, gen: 0, ljob: load_idle(), lon: false, qon: false, qpid: 0, qout: "${CACHE_PATH}.q.out", dark: start_dark, cfg: cfg.clone(), cfg_path, menu_on: false, menu_q: "", menu_sel: 0, rs_base: 0.0, settings_on: false, tpoll: false }
+    let app = App { root, entries, sel: 0, table: Table.empty(), has_table: false, sql: "", db_for: 0, res: Res.empty(), show_res: false, cache: CACHE_PATH, view: 0, fix: FieldIndex.empty(), fix_for: 0, fq: "", fmask: 0, fpct: 0, fsel: "", fval: "", ijob: index_idle(), ion: false, tjob: table_idle(), ton: false, tsched: false, gen: 0, ljob: load_idle(), lon: false, qon: false, qpid: 0, qout: "${CACHE_PATH}.q.out", dark: start_dark, cfg: cfg.clone(), cfg_path, menu_on: false, menu_q: "", menu_sel: 0, rs_base: 0.0, settings_on: false, tpoll: false }
     if app.entries.len() > 0 { open_entry(mut app, 0) }
     let cache_path = app.cache.clone()
     let code = provide { ui.WindowHost } {
@@ -590,6 +615,13 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Cloc
                         }
                     }
                 },
+                Msg.TableStep { gen } => {
+                    if s.ton && gen == s.gen {
+                        s.tsched = false
+                        table_step(mut s.tjob)
+                        if s.tjob.done { open_done(mut s) }
+                    }
+                },
                 Msg.LoadStep { gen } => {
                     if s.lon && gen == s.gen {
                         load_step(s.table, s.cache, mut s.ljob)
@@ -641,7 +673,7 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Cloc
                     if s.show_res { save_res_widths(mut s) } else { save_table_widths(mut s) }
                 },
                 Msg.ToggleTheme => { s.dark = !s.dark; s.cfg.dark = s.dark; s.cfg.follow = false; settings_save(s.cfg_path.clone(), s.cfg.clone()) },
-                Msg.CancelJob => { stop_query(mut s); s.lon = false; s.ion = false; s.gen = s.gen + 1; s.view = 0 },
+                Msg.CancelJob => { stop_query(mut s); if s.ton { s.ton = false; s.tjob = table_idle() }; s.tsched = false; s.lon = false; s.ion = false; s.gen = s.gen + 1; s.view = 0 },
                 Msg.SetFq { text } => { s.fq = text },
                 Msg.ToggleType { bit } => { s.fmask = s.fmask ^ bit },
                 Msg.SetPct { pct } => { s.fpct = pct },
@@ -663,6 +695,11 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Cloc
                     }
                 },
                 Msg.Quit => { stop_query(mut s); qj_cache_clean(s.cache.clone()); cmds.quit() },
+            }
+            // A big file loads one slice per tick; this also restarts the chain after launch.
+            if s.ton && !s.tsched {
+                s.tsched = true
+                cmds.after(std.time.Duration { ns: 1000000 }, Msg.TableStep { gen: s.gen })
             }
             // While following the system theme, check it every 3 seconds (the timer starts on the
             // first message after launch, since the UI package has no startup hook).

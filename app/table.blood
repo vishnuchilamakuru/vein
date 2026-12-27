@@ -218,28 +218,136 @@ pub fn Table.reset_widths(mut t: Table) {
     if t.delim == 0u8 && ncols > 0 { t.widths[0] = 2000.0 }
 }
 
-/// Loads `e` into a Table. CSV/TSV use the first line as column names; JSON, JSONL and Markdown
-/// show one raw `line` column until their dedicated views land.
-pub fn load_table(e: Entry) -> Table needs { std.sys.Fs } {
-    let t = Table.empty()
+/// A table load in slices, so the window keeps drawing while a big file comes in.
+/// Phases: 0 read the file in chunks, 1 convert (JSON lines, Latin-1), 2 find the line starts
+/// in slices, 3 done (`table_finish` builds the header and the widths).
+pub struct TableJob {
+    entry: Entry,
+    buf: std.bytes.Bytes,
+    t: Table,
+    starts: Vec<u64>,
+    off: u64,
+    scan: u64,
+    inq: bool,
+    phase: u8,
+    chunk: u64,
+    lim: u64,
+    done: bool,
+    failed: bool,
+    t0: u64,
+}
+
+pub const TB_CHUNK: u64 = 8388608
+pub const TB_SCAN: u64 = 4194304
+
+pub fn table_idle() -> TableJob {
+    let e = Entry { path: "", name: "", size: 0, kind: 0 }
+    TableJob { entry: e, buf: std.bytes.Bytes.new(), t: Table.empty(), starts: Vec.new(), off: 0, scan: 0, inq: false, phase: 3, chunk: TB_CHUNK, lim: TB_SCAN, done: true, failed: false, t0: 0 }
+}
+
+/// Start a load with explicit slice sizes (tests use tiny ones to cross many slice borders).
+pub fn table_begin_with(e: Entry, chunk: u64, lim: u64) -> TableJob needs { std.sys.Clock } {
+    let j = table_idle()
+    j.entry = e.clone()
+    j.chunk = chunk
+    j.lim = lim
+    j.done = false
+    j.phase = 0
+    j.t0 = std.perf.now_ns()
     if e.size > MAX_BYTES {
-        t.error = "Too big for now: ${size_label(e.size)} (v0.1 loads up to ${size_label(MAX_BYTES)})."
-        return t
+        j.t.error = "Too big for now: ${size_label(e.size)} (v0.1 loads up to ${size_label(MAX_BYTES)})."
+        j.done = true
     }
-    let t0 = std.perf.now_ns()
-    t.data = std.sys.Fs.read(e.path) ?? Vec.new()
-    if e.kind == K_JSON { t.data = json_lines(t.data.view_of()) }
-    let tabular = e.kind == K_CSV || e.kind == K_TSV
-    if tabular && !csv_is_utf8(t.data.view_of()) {
-        t.data = csv_latin1_to_utf8(t.data.view_of())
-        t.note = "Not UTF-8: read as Latin-1."
+    j
+}
+
+pub fn table_begin(e: Entry) -> TableJob needs { std.sys.Clock } { table_begin_with(e, TB_CHUNK, TB_SCAN) }
+
+/// How far along the load is, 0..99.
+pub fn table_pct(j: TableJob) -> u64 {
+    if j.entry.size == 0 { return 0 }
+    let p = if j.phase == 0 { j.off * 60 / j.entry.size }
+        else if j.phase == 1 { 60 }
+        else { 60 + j.scan * 40 / (j.buf.len() + 1) }
+    if p > 99 { 99 } else { p }
+}
+
+priv fn tb_read(mut j: TableJob) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open(j.entry.path, std.sys.OpenHow.Read)?
+    defer { let _ = try std.sys.Fs.close(move fd) }
+    let n = std.sys.Fs.read_at(fd, j.off, j.chunk, mut j.buf)?
+    j.off = j.off + n
+    if n == 0 || j.off >= j.entry.size { j.phase = 1 }
+}
+
+// Turn the raw bytes into what the grid shows: one JSON record per line, or Latin-1 as UTF-8.
+priv fn tb_convert(mut j: TableJob) {
+    let data = std.bytes.Bytes.into_vec(move j.buf)
+    j.buf = std.bytes.Bytes.new()
+    if j.entry.kind == K_JSON { data = json_lines(data.view_of()) }
+    let tabular = j.entry.kind == K_CSV || j.entry.kind == K_TSV
+    if tabular && !csv_is_utf8(data.view_of()) {
+        data = csv_latin1_to_utf8(data.view_of())
+        j.t.note = "Not UTF-8: read as Latin-1."
     }
+    j.t.data = data
+    j.scan = 0
+    j.inq = false
+    j.phase = 2
+}
+
+// Find the line starts in the next slice. With quoting, a line break inside a quoted field
+// does not end the row, so the quote state carries from one slice to the next.
+priv fn tb_scan(mut j: TableJob) {
+    let d = j.t.data.view_of()
+    let n = d.len()
+    let quoted = j.entry.kind == K_CSV
+    let stop = if j.scan + j.lim < n { j.scan + j.lim } else { n }
+    if !quoted {
+        let at = j.scan
+        while at < stop {
+            j.starts.push(at)
+            at = d.find_byte(at, n, 10u8) + 1
+        }
+        j.scan = at
+    } else {
+        let i = j.scan
+        if i == 0 && n > 0 { j.starts.push(0) }
+        while i < stop {
+            let b = d[i]
+            if b == 34u8 { j.inq = !j.inq }
+            else if b == 10u8 && !j.inq && i + 1 < n { j.starts.push(i + 1) }
+            i = i + 1
+        }
+        j.scan = i
+    }
+    if j.scan >= n { j.phase = 3; j.done = true }
+}
+
+/// Do one slice of work. Sets `done` when the table is ready for `table_finish`.
+pub fn table_step(mut j: TableJob) needs { std.sys.Fs } {
+    if j.done { return }
+    if j.phase == 0 {
+        let ok = try { tb_read(mut j)?; true } catch { _ => false }
+        if !ok { j.t.error = "Could not read this file."; j.failed = true; j.done = true }
+    } else if j.phase == 1 { tb_convert(mut j) }
+    else { tb_scan(mut j) }
+}
+
+/// Build the table (header, column widths, row list) from a finished job.
+pub fn table_finish(mut j: TableJob) -> Table {
+    let t = j.t
+    j.t = Table.empty()
+    let all = j.starts
+    j.starts = Vec.new()
+    if j.failed || t.error.len() > 0 { return t }
+    let e = j.entry
     let d = t.data.view_of()
     t.delim = if e.kind == K_CSV { 44u8 } else if e.kind == K_TSV { 9u8 } else { 0u8 }
     t.quoted = e.kind == K_CSV
+    let tabular = e.kind == K_CSV || e.kind == K_TSV
     // a byte order mark at the start is not part of the first name
     let bom: u64 = if d.len() >= 3 && d[0] == 239u8 && d[1] == 187u8 && d[2] == 191u8 { 3 } else { 0 }
-    let all = line_starts(d, t.quoted)
     if bom > 0 && all.len() > 0 { all[0] = bom }
     if e.kind == K_CSV && all.len() > 0 {
         let he0 = if all.len() > 1 { all[1] - 1 } else { d.len() }
@@ -271,6 +379,14 @@ pub fn load_table(e: Entry) -> Table needs { std.sys.Fs } {
     let hd: Vec<bool> = Vec.with_capacity(rows)
     for _ in 0..rows { hs.push(ui.engine.units(ROW_H)); hd.push(false) }
     t.list = ui.VList.from(rows + 16, 8, hs, hd, 600.0, 200.0)
-    t.load_ms = (std.perf.now_ns() - t0) / 1000000
+    t.load_ms = (std.perf.now_ns() - j.t0) / 1000000
     t
+}
+
+/// Loads `e` into a Table in one call (tests and small files). CSV/TSV use the first line as
+/// column names; JSON, JSONL and Markdown show one raw `line` column until their dedicated views land.
+pub fn load_table(e: Entry) -> Table needs { std.sys.Fs, std.sys.Clock } {
+    let j = table_begin(e)
+    while !j.done { table_step(mut j) }
+    table_finish(mut j)
 }
