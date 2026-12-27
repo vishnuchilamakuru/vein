@@ -1,0 +1,6 @@
+Package {
+    name: "csveval"
+    version: "0.1.0"
+    entry: "csveval.main"
+    deps: [Dep { name: "csv", source: .Blood, caps: [] }]
+}

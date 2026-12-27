@@ -134,9 +134,31 @@ Findings:
 - `blood test` runs from the package folder; relative data paths differ from `blood run`.
 - No sudo, no system packages were installed.
 
+## pkg/csv evaluation (2026-12-27, `spike/csv-eval`)
+
+Verdict: **GO, use `pkg/csv` as the loader** (replaces the unquoted splitter in `spike/csv-sqlite`).
+Delimiter detection is **not** in the package (no sniffer); a 25-line prototype on top of `Cursor.next_row` works.
+
+| Check | Result |
+|---|---|
+| Quoted comma, doubled quote (`"say ""hi"""`) | correct fields; doubled quotes stay raw in the span (`Quoting.Escaped`), so call `unescape_into` when a value is shown or stored |
+| Newline inside quotes, CRLF, final row without newline | correct |
+| UTF-8 BOM | skipped with `csv.bom_len(data)` as the cursor start (not automatic) |
+| Ragged rows, empty fields, blank line | fields kept as is; blank line = 0 fields; no padding, the loader must pad |
+| Unclosed quote | `Error.UnclosedQuote { line, offset }` (exact position) |
+| Bare quote in plain field | permissive (default) keeps it literally; `strict_quotes: true` gives `BareQuote { line, offset }` |
+| TSV / `;` / `|` | via `Options.delimiter` (`Options.tsv()` helper) |
+| Delimiter sniffing (prototype: try `, TAB ; |` on the first 200 rows, pick the one with the most rows of the same field count > 1) | right on comma, tab, semicolon, pipe and on `;` data containing quoted commas; a one-column file falls back to comma (fine). 15 us on the 46 MB file |
+| Speed, 1M rows, 48 MB, release | `count_rows` 2 ms; full `next_row` walk (7M fields) 20 ms; file read 14 ms |
+
+Notes: the parse cost is now negligible next to the SQLite insert (about 630 ms), so step 4's load time is
+all in bsqlite. Default limits (16 MiB per field, 65,536 fields per row) are fine for the app; surface
+`FieldTooLarge` / `TooManyFields` as a friendly error. Not covered: other encodings (UTF-16, Latin-1),
+comment lines, header detection, type inference.
+
 ## Suggested next steps
 
 1. Done: live window benchmark recorded above. Remaining: judge trackpad scrolling by eye.
 2. Cold-cache run of step 3 (`sudo purge` first) to get a disk-bound number for the demo.
-3. Try `pkg/csv` for quoting and delimiter detection; decide the loader (own scanner vs `pkg/csv`).
+3. Done: `pkg/csv` evaluated, use it as the loader (see above). Remaining: wire it into the app, add type inference.
 4. Measure SQL window paging (keyset) on a 1M-row result and a JOIN across two 1M-row tables.

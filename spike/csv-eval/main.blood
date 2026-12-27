@@ -1,0 +1,137 @@
+namespace csveval
+
+// Week-1 spike follow-up: evaluate pkg/csv for quoting, delimiter handling and speed.
+// pkg/csv has no delimiter sniffer, so this also prototypes one on top of Cursor.next_row.
+
+priv fn show_row(data: [u8], spans: [csv.FieldSpan], mut out: std.bytes.Bytes) {
+    let i: u64 = 0
+    while i < spans.len() {
+        if i > 0 { out.push_str(" | ") }
+        out.push_str("[")
+        out.push_bytes(spans[i].slice(data))
+        out.push_str("]")
+        i += 1
+    }
+}
+
+priv fn dump(label: str, text: str, opts: csv.Options) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_out("== ${label}\n")?
+    let owned = std.bytes.of_str(text)
+    let data = owned.view_of()
+    let spans: Vec<csv.FieldSpan> = []
+    let cur = csv.Cursor.new(csv.bom_len(data), 1)
+    let out = std.bytes.Bytes.new()
+    let go = true
+    while go {
+        let step = cur.next_row(data, opts, mut spans) ?? .None
+        match step {
+            .Some(row) => {
+                out.push_str("  row ${row.fields}: ")
+                show_row(data, spans, mut out)
+                out.push_str("\n")
+            },
+            .None => { go = false },
+        }
+    }
+    let verdict = try { let n = csv.count_rows(data, opts)?; "ok, ${n} rows" } catch { e => "ERROR ${e}" }
+    out.push_str("  validate: ${verdict}\n")
+    std.sys.Stdio.write_out(std.text.from_utf8_lossy(out.view_of()))?
+}
+
+// Count how many of the first 200 rows have the same field count as row 1 (and > 1 field).
+priv fn consistency(data: [u8], delim: u8) -> u64 {
+    let opts = csv.Options { delimiter: delim }
+    let spans: Vec<csv.FieldSpan> = []
+    let cur = csv.Cursor.new(csv.bom_len(data), 1)
+    let want: u64 = 0
+    let ok: u64 = 0
+    let rows: u64 = 0
+    let go = true
+    while go && rows < 200 {
+        let step = cur.next_row(data, opts, mut spans) ?? .None
+        match step {
+            .Some(row) => {
+                if rows == 0 { want = row.fields }
+                if want > 1 && row.fields == want { ok += 1 }
+                rows += 1
+            },
+            .None => { go = false },
+        }
+    }
+    ok
+}
+
+priv fn sniff(data: [u8]) -> u8 {
+    let cands: [u8] = [44, 9, 59, 124]
+    let best: u8 = 44
+    let best_score: u64 = 0
+    for d in cands {
+        let s = consistency(data, d)
+        if s > best_score { best_score = s; best = d }
+    }
+    best
+}
+
+priv fn sniff_case(label: str, text: str) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let owned = std.bytes.of_str(text)
+    let d = sniff(owned.view_of())
+    std.sys.Stdio.write_out("sniff ${label}: delimiter byte ${d}\n")?
+}
+
+pub fn main() needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Clock } fails { std.sys.IoError } {
+    let comma = csv.Options.rfc4180()
+    dump("quoted comma + doubled quote", "a,\"b,c\",\"say \"\"hi\"\"\"\n", comma)?
+    dump("newline inside quotes", "id,note\n1,\"line1\nline2\"\n2,x\n", comma)?
+    dump("CRLF + final row without newline", "a,b\r\n1,2\r\n3,4", comma)?
+    dump("BOM + header", "\u{FEFF}name,age\nann,3\n", comma)?
+    dump("empty fields + ragged", "a,,c\n1,2\n,,,\n", comma)?
+    dump("blank line", "a,b\n\nc,d\n", comma)?
+    dump("unclosed quote (error expected)", "a,\"b\nc,d\n", comma)?
+    dump("bare quote permissive", "a,b\"c,d\n", comma)?
+    dump("bare quote strict (error expected)", "a,b\"c,d\n", csv.Options { strict_quotes: true })?
+    dump("semicolon forced", "a;b;\"c;d\"\n", csv.Options { delimiter: ';' })?
+    dump("TSV", "a\tb\t\"c\td\"\n", csv.Options.tsv())?
+
+    sniff_case("comma", "a,b,c\n1,2,3\n4,5,6\n")?
+    sniff_case("tab", "a\tb\tc\n1\t2\t3\n")?
+    sniff_case("semicolon", "a;b;c\n1;2;3\n")?
+    sniff_case("pipe", "a|b|c\n1|2|3\n")?
+    sniff_case("comma-in-quotes, semicolon real", "a;b\n\"x,y\";2\n\"p,q\";3\n")?
+    sniff_case("one column", "name\nann\nbob\n")?
+
+    let path = std.sys.Env.arg(0) ?? "spike/data/orders.csv"
+    let t0 = std.perf.now_ns()
+    let data = std.sys.Fs.read(path)?
+    let t1 = std.perf.now_ns()
+    let d = sniff(data)
+    let t2 = std.perf.now_ns()
+    std.sys.Stdio.write_out("file ${path}: read ${(t1 - t0) / 1000000} ms, sniff -> byte ${d} in ${(t2 - t1) / 1000} us\n")?
+
+    let opts = csv.Options { delimiter: d, track_lines: false }
+    let t3 = std.perf.now_ns()
+    let n = csv.count_rows(data, opts) ?? 0
+    let t4 = std.perf.now_ns()
+    std.sys.Stdio.write_out("count_rows: ${n} rows in ${(t4 - t3) / 1000000} ms\n")?
+
+    let spans: Vec<csv.FieldSpan> = []
+    let cur = csv.Cursor.new(csv.bom_len(data), 1)
+    let rows: u64 = 0
+    let fields: u64 = 0
+    let bytes: u64 = 0
+    let go = true
+    let t5 = std.perf.now_ns()
+    while go {
+        let step = cur.next_row(data, opts, mut spans) ?? .None
+        match step {
+            .Some(row) => {
+                rows += 1
+                fields += row.fields
+                let i: u64 = 0
+                while i < spans.len() { bytes += spans[i].end - spans[i].start; i += 1 }
+            },
+            .None => { go = false },
+        }
+    }
+    let t6 = std.perf.now_ns()
+    std.sys.Stdio.write_out("next_row full walk: ${rows} rows, ${fields} fields, ${bytes} field bytes in ${(t6 - t5) / 1000000} ms\n")?
+}
