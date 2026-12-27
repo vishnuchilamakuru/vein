@@ -738,7 +738,7 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Cloc
     let app = App { root, entries, sel: 0, table: Table.empty(), has_table: false, sql: "", db_for: 0, res: Res.empty(), show_res: false, cache: my_cache.clone(), view: 0, fix: FieldIndex.empty(), fix_for: 0, fq: "", fmask: 0, fpct: 0, fsel: "", fval: "", ijob: index_idle(), ion: false, tjob: table_idle(), ov_delim: 0u8, ov_enc: 0u8, ov_key: "", ton: false, tsched: false, gen: 0, ljob: load_idle(), lon: false, qon: false, qpid: 0, qout: "${my_cache}.q.out", dark: start_dark, cfg: cfg.clone(), cfg_path, menu_on: false, menu_q: "", menu_sel: 0, rs_base: 0.0, settings_on: false, tpoll: false, cmc: 0, flts: Vec.new(), fedit: 0, srt: "", srtd: false, dcol: "" }
     if app.entries.len() > 0 { open_entry(mut app, 0) }
     let cache_path = app.cache.clone()
-    let code = provide { ui.WindowHost } {
+    let code = provide { ui.WindowHost, std.tasks.PoolTasks } {
         ui.app.run("Vein", 1100.0, 700.0, app, draw, |mut s, move msg, mut cmds| {
             match move msg {
                 Msg.Open { ix } => { open_entry(mut s, ix) },

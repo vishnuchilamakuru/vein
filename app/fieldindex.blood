@@ -189,45 +189,100 @@ pub struct IndexJob {
     done: bool,
     failed: bool,
     t0: u64,
+    par: u64,
 }
 
 const CHUNK: u64 = 4194304
+const PIECE: u64 = 1048576
 
-// Read and index one chunk (complete lines only) starting at job.off.
-priv fn chunk(mut j: IndexJob) needs { std.sys.Fs } fails { std.sys.IoError } {
+// Index one slice of complete lines on a worker thread (a pure function of its bytes).
+priv fn index_piece(p: Vec<u8>) -> Ctx {
+    let cx = Ctx { path: Vec.new(), ids: Map.new(), stats: Vec.new(), rec: 0 }
+    let _ = index_lines(p.view_of(), mut cx)
+    cx
+}
+
+// Fold the result of a later piece into `dst`. Pieces are merged in file order, so field order
+// and the first three distinct samples come out as in a single serial pass.
+priv fn merge_ctx(mut dst: Ctx, src: Ctx) {
+    let names: Vec<Vec<u8>> = Vec.new()
+    for _ in 0..src.stats.len() { names.push(Vec.new()) }
+    for kv in src.ids.keys_view() {
+        let id = src.ids.get_cloned(kv.clone()) ?? 0
+        names[id] = kv.clone()
+    }
+    for id in 0..src.stats.len() {
+        let st = src.stats[id]
+        let did: u64 = match try dst.ids.index_of_slice(names[id].view_of()) {
+            .Ok(slot) => dst.ids.values_view()[slot],
+            .Err(_) => {
+                let n = dst.stats.len()
+                dst.stats.push(Stat { count: 0, last_rec: 0, types: 0, samples: Vec.new() })
+                let _ = dst.ids.put(names[id].clone(), n)
+                n
+            },
+        }
+        dst.stats[did].count = dst.stats[did].count + st.count
+        dst.stats[did].types = dst.stats[did].types | st.types
+        for x in st.samples {
+            if dst.stats[did].samples.len() >= 3 { break }
+            let dup = false
+            for y in dst.stats[did].samples { if y.view_of() == x.view_of() { dup = true } }
+            if !dup { dst.stats[did].samples.push(x.clone()) }
+        }
+    }
+    dst.rec = dst.rec + src.rec
+}
+
+// Read one batch (one CHUNK per pool thread), cut it into line-aligned pieces, index the pieces in
+// parallel and merge them. A batch is about as long as one old single-thread slice.
+priv fn chunk(mut j: IndexJob) needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError } {
     let fd = std.sys.Fs.open(j.entry.path, std.sys.OpenHow.Read)?
     defer { let _ = try std.sys.Fs.close(move fd) }
-    let want = j.want
+    let w = std.tasks.Tasks.width()
+    let w2 = if j.par > 0 && j.par < w { j.par } else { w }
+    let pn: u64 = if w2 < 1 { 1 } else if w2 > 16 { 16 } else { w2 }
+    let want = if j.want > 0 { j.want } else { PIECE * pn }
     let buf = std.bytes.Bytes.with_capacity(want)
     let n = std.sys.Fs.read_at(fd, j.off, want, mut buf)?
-    if n == 0 { j.done = true } else {
-        let d = buf.view_of()
-        let at: u64 = 0
-        while at < d.len() {
-            let nl = d.find_byte(at, d.len(), 10)
-            if nl >= d.len() { break }
-            if nl > at {
-                j.cx.rec = j.cx.rec + 1
-                let _ = parse_value(d[at..nl], 0, mut j.cx)
-            }
-            at = nl + 1
-        }
-        if at == 0 {
-            if n < want {
-                j.cx.rec = j.cx.rec + 1
-                let _ = parse_value(d, 0, mut j.cx)
-                j.done = true
-            } else { j.want = want * 2 }
-        } else {
-            j.off = j.off + at
-            j.want = CHUNK
-        }
+    if n == 0 { j.done = true; return }
+    let d = buf.view_of()
+    let eof = n < want
+    let usable = n
+    if !eof {
+        while usable > 0 && d[usable - 1] != 10 { usable = usable - 1 }
+        if usable == 0 { j.want = want * 2; return }
+    }
+    // cut points: each piece ends just after a newline (the last one at `usable`)
+    let cuts: Vec<u64> = Vec.new()
+    let at: u64 = 0
+    for k in 1..pn {
+        let target = usable * k / pn
+        if target <= at { continue }
+        let nl = d.find_byte(target, usable, 10)
+        if nl >= usable { break }
+        if nl + 1 > at && nl + 1 < usable { cuts.push(nl + 1); at = nl + 1 }
+    }
+    cuts.push(usable)
+    let pieces: Vec<Vec<u8>> = Vec.new()
+    let from: u64 = 0
+    for c in cuts {
+        let v: Vec<u8> = Vec.new()
+        v.push_bytes(d[from..c])
+        pieces.push(v)
+        from = c
+    }
+    let parts = std.tasks.par_map(pieces, index_piece)
+    for p in parts { merge_ctx(mut j.cx, p) }
+    if eof { j.done = true } else {
+        j.off = j.off + usable
+        j.want = 0
     }
 }
 
 pub fn index_idle() -> IndexJob {
     let e = Entry { path: "", name: "", size: 0, kind: 0 }
-    IndexJob { entry: e, cx: Ctx { path: Vec.new(), ids: Map.new(), stats: Vec.new(), rec: 0 }, off: 0, want: CHUNK, raw: Vec.new(), jl: jl_new(), jlim: CHUNK, done: true, failed: false, t0: 0 }
+    IndexJob { entry: e, cx: Ctx { path: Vec.new(), ids: Map.new(), stats: Vec.new(), rec: 0 }, off: 0, want: 0, raw: Vec.new(), jl: jl_new(), jlim: CHUNK, done: true, failed: false, t0: 0, par: 0 }
 }
 
 // Start an index job. A .json file is converted and indexed in this one call.
@@ -236,7 +291,7 @@ pub fn index_begin(e: Entry) -> IndexJob needs { std.sys.Fs, std.sys.Clock } { i
 // Same, indexing the rows of the JSON array member `key` (empty: decide by itself).
 pub fn index_begin_key(e: Entry, key: str) -> IndexJob needs { std.sys.Fs, std.sys.Clock } {
     let cx = Ctx { path: Vec.new(), ids: Map.new(), stats: Vec.new(), rec: 0 }
-    let j = IndexJob { entry: e.clone(), cx, off: 0, want: CHUNK, raw: Vec.new(), jl: jl_with_key(key), jlim: CHUNK, done: false, failed: false, t0: std.perf.now_ns() }
+    let j = IndexJob { entry: e.clone(), cx, off: 0, want: 0, raw: Vec.new(), jl: jl_with_key(key), jlim: CHUNK, done: false, failed: false, t0: std.perf.now_ns(), par: 0 }
     if e.kind == K_JSON {
         if e.size > MAX_BYTES { j.failed = true; j.done = true }
         else {
@@ -248,7 +303,7 @@ pub fn index_begin_key(e: Entry, key: str) -> IndexJob needs { std.sys.Fs, std.s
 }
 
 // Index one more chunk. Sets job.done when the file is finished.
-pub fn index_step(mut j: IndexJob) needs { std.sys.Fs } {
+pub fn index_step(mut j: IndexJob) needs { std.sys.Fs, std.tasks.Tasks } {
     if j.done { return }
     if j.entry.kind == K_JSON {
         // a .json file is converted to lines and indexed one slice at a time
@@ -342,7 +397,7 @@ pub fn filter_fields(ix: FieldIndex, pat: str, mask: u8, min_pct: u64) -> Vec<u6
 }
 
 // Whole-file index in one call (tests and small files).
-pub fn build_index(e: Entry) -> FieldIndex needs { std.sys.Fs, std.sys.Clock } {
+pub fn build_index(e: Entry) -> FieldIndex needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } {
     let j = index_begin(e)
     while !j.done { index_step(mut j) }
     index_finish(j)

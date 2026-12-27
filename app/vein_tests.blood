@@ -122,7 +122,7 @@ test "field index finds paths, types and presence" {
     let body = "{\"id\":1,\"user\":{\"email\":\"a@x.io\"},\"items\":[{\"sku\":\"k1\"},{\"sku\":\"k2\"}],\"score\":5}\n{\"id\":2,\"score\":\"high\"}\n{\"id\":3,\"user\":{\"email\":\"b@x.io\",\"age\":30}}"
     let _ = provide { std.sys.Host } { try { std.sys.write_text("${root}/f.jsonl", body)? } catch { std.sys.IoError { .. } => () } }
     let es = provide { std.sys.Host } { scan(root) }
-    let ix = provide { std.sys.Host } { build_index(es[0]) }
+    let ix = provide { std.sys.Host, std.tasks.PoolTasks } { build_index(es[0]) }
     assert ix.error.len() == 0
     assert ix.records == 3
     let hit = filter_fields(ix, "email", 0u8, 0)
@@ -144,7 +144,7 @@ test "fields view draws one frame" {
     let _ = provide { std.sys.Host } { try { std.sys.write_text("/tmp/vein-test-fields-ui/f.jsonl", "{\"id\":1,\"user\":{\"email\":\"a@x.io\"}}\n{\"id\":2}\n")? } catch { std.sys.IoError { .. } => () } }
     let es = provide { std.sys.Host } { scan("/tmp/vein-test-fields-ui") }
     let t = provide { std.sys.Host } { load_table(es[0]) }
-    let ix = provide { std.sys.Host } { build_index(es[0]) }
+    let ix = provide { std.sys.Host, std.tasks.PoolTasks } { build_index(es[0]) }
     let app = App { root: "/tmp/vein-test-fields-ui", entries: es, sel: 0, table: t, has_table: true, sql: "", db_for: 0, res: Res.empty(), show_res: false, cache: "/tmp/vein-test-cache-f.db", view: 1, fix: ix, fix_for: 1, fq: "user", fmask: 0, fpct: 0, fsel: "user.email", fval: "a", ijob: index_idle(), ion: false, tjob: table_idle(), ov_delim: 0u8, ov_enc: 0u8, ov_key: "", ton: false, tsched: false, gen: 0, ljob: load_idle(), lon: false, qon: false, qpid: 0, qout: "", dark: false, cfg: Settings.empty(), cfg_path: "", menu_on: false, menu_q: "", menu_sel: 0, rs_base: 0.0, settings_on: false, tpoll: false, cmc: 0, flts: Vec.new(), fedit: 0, srt: "", srtd: false, dcol: "" }
     let w = ui.Scene.open<Msg>(64, 1100.0, 700.0)
     let sh = ui.FakeShell {}
@@ -267,13 +267,13 @@ test "pretty-printed json array and single object become records" {
     let t = provide { std.sys.Host } { load_table(es[ia]) }
     assert t.rows() == 3
     assert t.cell(1, 0) == "{     \"id\": 2   }"
-    let ix = provide { std.sys.Host } { build_index(es[ia]) }
+    let ix = provide { std.sys.Host, std.tasks.PoolTasks } { build_index(es[ia]) }
     assert ix.records == 3
     assert filter_fields(ix, "user.email", 0u8, 0).len() == 1
     assert filter_fields(ix, "items[].sku", 0u8, 0).len() == 1
     let t2 = provide { std.sys.Host } { load_table(es[1 - ia]) }
     assert t2.rows() == 1
-    let ix2 = provide { std.sys.Host } { build_index(es[1 - ia]) }
+    let ix2 = provide { std.sys.Host, std.tasks.PoolTasks } { build_index(es[1 - ia]) }
     assert ix2.records == 1
     assert filter_fields(ix2, "tags[]", 0u8, 0).len() == 1
 }
@@ -287,7 +287,7 @@ test "index job runs in steps and can be abandoned" {
     assert !j.done
     let steps: u64 = 0
     while !j.done && steps < 10 {
-        provide { std.sys.Host } { index_step(mut j) }
+        provide { std.sys.Host, std.tasks.PoolTasks } { index_step(mut j) }
         steps = steps + 1
     }
     assert j.done
@@ -916,11 +916,11 @@ test "conversions run in slices: Latin-1, UTF-16 and .json give the same table, 
     // the .json file is index in slices and ends with the same fields as the one-go index
     let dj = es[1]
     assert dj.name == "d.json"
-    let whole_ix = provide { std.sys.Host } { build_index(dj.clone()) }
+    let whole_ix = provide { std.sys.Host, std.tasks.PoolTasks } { build_index(dj.clone()) }
     let ij = provide { std.sys.Host } { index_begin(dj.clone()) }
     ij.jlim = 5
     let isteps: u64 = 0
-    while !ij.done { provide { std.sys.Host } { index_step(mut ij) }; isteps = isteps + 1 }
+    while !ij.done { provide { std.sys.Host, std.tasks.PoolTasks } { index_step(mut ij) }; isteps = isteps + 1 }
     let sliced_ix = provide { std.sys.Host } { index_finish(ij) }
     assert isteps > 2
     assert sliced_ix.records == 4 && whole_ix.records == 4
@@ -1073,4 +1073,66 @@ test "distinct value click: picked value becomes an equals filter on that column
     app.sql = flt_sql(fl, "", false)
     provide { std.sys.Host } { run_sql(mut app) }
     assert app.res.error == "" && app.res.nrows == 2
+}
+
+priv fn par_lines(n: u64) -> str {
+    let s = ""
+    for i in 0..n {
+        s.push("{\"id\":${i},\"name\":\"n${i % 7}\",\"tags\":[\"a\",\"b${i % 3}\"]")
+        if i % 3 == 0 { s.push(",\"opt\":${i}.5") }
+        if i % 5 == 0 { s.push(",\"u\":{\"k\":null,\"z\":true}") }
+        if i % 11 == 0 { s.push(",\"opt\":\"s${i}\"") }
+        s.push("}\n")
+    }
+    s
+}
+
+test "parallel field index gives the same result as one thread" {
+    let root = "/tmp/vein-test-par"
+    let _ = provide { std.sys.Host } { try { std.sys.Fs.create_dir(root)? } catch { std.sys.IoError { .. } => () } }
+    let _ = provide { std.sys.Host } { try { std.sys.write_text("${root}/p.jsonl", par_lines(3000))? } catch { std.sys.IoError { .. } => () } }
+    let es = provide { std.sys.Host } { scan(root) }
+    let a = provide { std.sys.Host, std.tasks.PoolTasks } {
+        let j = index_begin(es[0].clone())
+        j.par = 1
+        while !j.done { index_step(mut j) }
+        index_finish(j)
+    }
+    let b = provide { std.sys.Host, std.tasks.PoolTasks } {
+        let j = index_begin(es[0].clone())
+        while !j.done { index_step(mut j) }
+        index_finish(j)
+    }
+    assert a.records == 3000 && b.records == 3000
+    assert a.fields.len() == b.fields.len()
+    assert a.fields.len() > 6
+    for i in 0..a.fields.len() {
+        assert a.fields[i].path == b.fields[i].path
+        assert a.fields[i].count == b.fields[i].count
+        assert a.fields[i].types == b.fields[i].types
+        assert a.fields[i].samples == b.fields[i].samples
+    }
+    assert field_of(b, "id").count == 3000
+    assert field_of(b, "u.k").count == 600
+}
+
+test "parallel field index grows its read for one line longer than a batch" {
+    let root = "/tmp/vein-test-par-long"
+    let _ = provide { std.sys.Host } { try { std.sys.Fs.create_dir(root)? } catch { std.sys.IoError { .. } => () } }
+    let big = "x".repeat(9000000)
+    let _ = provide { std.sys.Host } { try { std.sys.write_text("${root}/l.jsonl", "{\"a\":1}\n{\"s\":\"${big}\"}\n{\"a\":2}\n")? } catch { std.sys.IoError { .. } => () } }
+    let es = provide { std.sys.Host } { scan(root) }
+    for par in [1u64, 0u64] {
+        let ix = provide { std.sys.Host, std.tasks.PoolTasks } {
+            let j = index_begin(es[0].clone())
+            j.par = par
+            let n: u64 = 0
+            while !j.done && n < 200 { index_step(mut j); n = n + 1 }
+            assert j.done
+            index_finish(j)
+        }
+        assert ix.records == 3
+        assert field_of(ix, "a").count == 2
+        assert field_of(ix, "s").count == 1
+    }
 }
