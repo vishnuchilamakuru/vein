@@ -444,6 +444,7 @@ test "query child writes a result file that decodes back, with escapes and error
     res_finish(mut odd, 1, 1, 7)
     let back = qj_decode(qj_encode(odd))
     assert back.nrows == 1 && back.names[0] == "a\tb" && back.cell(0, 0) == "x\ny\\z\t!"
+}
 
 test "palette ranking: starts-with, whole word, substring; stable" {
     let items: Vec<PalItem> = Vec.new()
