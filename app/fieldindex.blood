@@ -19,7 +19,7 @@ priv struct Stat {
     samples: Vec<Vec<u8>>,
 }
 
-priv struct Ctx {
+pub struct Ctx {
     path: Vec<u8>,
     ids: Map<Vec<u8>, u64>,
     stats: Vec<Stat>,
@@ -172,39 +172,81 @@ pub fn type_bit(name: str) -> u8 {
     else if name == "arr" { J_ARR } else { 0 }
 }
 
-priv fn index_chunks(path: str, mut cx: Ctx) -> u64 needs { std.sys.Fs } fails { std.sys.IoError } {
-    let fd = std.sys.Fs.open(path, std.sys.OpenHow.Read)?
+pub struct IndexJob {
+    entry: Entry,
+    cx: Ctx,
+    off: u64,
+    want: u64,
+    done: bool,
+    failed: bool,
+    t0: u64,
+}
+
+const CHUNK: u64 = 4194304
+
+// Read and index one chunk (complete lines only) starting at job.off.
+priv fn chunk(mut j: IndexJob) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open(j.entry.path, std.sys.OpenHow.Read)?
     defer { let _ = try std.sys.Fs.close(move fd) }
-    let chunk_size: u64 = 4194304
-    let buf = std.bytes.Bytes.with_capacity(chunk_size)
-    let off: u64 = 0
-    loop (want: u64 = chunk_size) {
-        buf.clear()
-        let n = std.sys.Fs.read_at(fd, off, want, mut buf)?
-        if n == 0 { break }
+    let want = j.want
+    let buf = std.bytes.Bytes.with_capacity(want)
+    let n = std.sys.Fs.read_at(fd, j.off, want, mut buf)?
+    if n == 0 { j.done = true } else {
         let d = buf.view_of()
         let at: u64 = 0
         while at < d.len() {
             let nl = d.find_byte(at, d.len(), 10)
             if nl >= d.len() { break }
             if nl > at {
-                cx.rec = cx.rec + 1
-                let _ = parse_value(d[at..nl], 0, mut cx)
+                j.cx.rec = j.cx.rec + 1
+                let _ = parse_value(d[at..nl], 0, mut j.cx)
             }
             at = nl + 1
         }
         if at == 0 {
             if n < want {
-                cx.rec = cx.rec + 1
-                let _ = parse_value(d, 0, mut cx)
-                break
-            }
-            continue(want * 2)
+                j.cx.rec = j.cx.rec + 1
+                let _ = parse_value(d, 0, mut j.cx)
+                j.done = true
+            } else { j.want = want * 2 }
+        } else {
+            j.off = j.off + at
+            j.want = CHUNK
         }
-        off = off + at
-        continue(chunk_size)
     }
-    cx.rec
+}
+
+pub fn index_idle() -> IndexJob {
+    let e = Entry { path: "", name: "", size: 0, kind: 0 }
+    IndexJob { entry: e, cx: Ctx { path: Vec.new(), ids: Map.new(), stats: Vec.new(), rec: 0 }, off: 0, want: CHUNK, done: true, failed: false, t0: 0 }
+}
+
+// Start an index job. A .json file is converted and indexed in this one call.
+pub fn index_begin(e: Entry) -> IndexJob needs { std.sys.Fs, std.sys.Clock } {
+    let cx = Ctx { path: Vec.new(), ids: Map.new(), stats: Vec.new(), rec: 0 }
+    let j = IndexJob { entry: e.clone(), cx, off: 0, want: CHUNK, done: false, failed: false, t0: std.perf.now_ns() }
+    if e.kind == K_JSON {
+        j.done = true
+        if e.size > MAX_BYTES { j.failed = true } else {
+            let raw = std.sys.Fs.read(e.path) ?? Vec.new()
+            let n = index_lines(json_lines(raw.view_of()).view_of(), mut j.cx)
+            if n == 0 { j.failed = true }
+        }
+    }
+    j
+}
+
+// Index one more chunk. Sets job.done when the file is finished.
+pub fn index_step(mut j: IndexJob) needs { std.sys.Fs } {
+    if j.done { return }
+    let ok = try { chunk(mut j)?; true } catch { _ => false }
+    if !ok { j.failed = true; j.done = true }
+}
+
+pub fn index_pct(j: IndexJob) -> u64 {
+    if j.entry.size == 0 { return 0 }
+    let p = j.off * 100 / j.entry.size
+    if p > 99 { 99 } else { p }
 }
 
 // Index every non-empty line of an in-memory buffer (the last line may lack a newline).
@@ -222,19 +264,11 @@ priv fn index_lines(d: [u8], mut cx: Ctx) -> u64 {
     cx.rec
 }
 
-pub fn build_index(e: Entry) -> FieldIndex needs { std.sys.Fs } {
-    let t0 = std.perf.now_ns()
+// Finish a job into a FieldIndex.
+pub fn index_finish(j: IndexJob) -> FieldIndex needs { std.sys.Clock } {
     let out = FieldIndex.empty()
-    let cx = Ctx { path: Vec.new(), ids: Map.new(), stats: Vec.new(), rec: 0 }
-    let ok = if e.kind == K_JSON {
-        if e.size > MAX_BYTES { 0 } else {
-            let raw = std.sys.Fs.read(e.path) ?? Vec.new()
-            index_lines(json_lines(raw.view_of()).view_of(), mut cx)
-        }
-    } else {
-        try { index_chunks(e.path, mut cx)? } catch { _ => 0 }
-    }
-    if ok == 0 { out.error = "Could not read this file."; return out }
+    let cx = j.cx
+    if j.failed || cx.rec == 0 { out.error = "Could not read this file."; return out }
     for kv in cx.ids.keys_view() {
         let id = cx.ids.get_cloned(kv.clone()) ?? 0
         let st = cx.stats[id]
@@ -244,7 +278,7 @@ pub fn build_index(e: Entry) -> FieldIndex needs { std.sys.Fs } {
         out.fields.push(Field { path: std.text.from_utf8_lossy(kv.view_of()), count: st.count, types: st.types, samples: sm })
     }
     out.records = cx.rec
-    out.ms = (std.perf.now_ns() - t0) / 1000000
+    out.ms = (std.perf.now_ns() - j.t0) / 1000000
     out
 }
 
@@ -286,4 +320,11 @@ pub fn filter_fields(ix: FieldIndex, pat: str, mask: u8, min_pct: u64) -> Vec<u6
         out.push(i)
     }
     out
+}
+
+// Whole-file index in one call (tests and small files).
+pub fn build_index(e: Entry) -> FieldIndex needs { std.sys.Fs, std.sys.Clock } {
+    let j = index_begin(e)
+    while !j.done { index_step(mut j) }
+    index_finish(j)
 }

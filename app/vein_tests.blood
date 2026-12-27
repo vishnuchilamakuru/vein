@@ -39,7 +39,7 @@ test "one frame of the UI builds with a table" {
     let root = provide { std.sys.Host } { make_demo() }
     let es = provide { std.sys.Host } { scan(root) }
     let t = provide { std.sys.Host } { load_table(es[0]) }
-    let app = App { root, entries: es, sel: 0, table: t, has_table: true, sql: "", db_for: 0, res: Res.empty(), show_res: false, cache: "/tmp/vein-test-cache-ui.db", view: 0, fix: FieldIndex.empty(), fix_for: 0, fq: "", fmask: 0, fpct: 0, fsel: "", fval: "" }
+    let app = App { root, entries: es, sel: 0, table: t, has_table: true, sql: "", db_for: 0, res: Res.empty(), show_res: false, cache: "/tmp/vein-test-cache-ui.db", view: 0, fix: FieldIndex.empty(), fix_for: 0, fq: "", fmask: 0, fpct: 0, fsel: "", fval: "", ijob: index_idle(), ion: false, gen: 0, ljob: load_idle(), lon: false }
     let w = ui.Scene.open<Msg>(64, 1100.0, 700.0)
     let sh = ui.FakeShell {}
     let _ = w.step_with(app, mut sh, ui.OutlineText {}, draw)
@@ -98,7 +98,9 @@ test "run_sql fills the result grid and reports a SQL error" {
     let root = provide { std.sys.Host } { make_demo() }
     let es = provide { std.sys.Host } { scan(root) }
     let t = provide { std.sys.Host } { load_table(es[0]) }
-    let app = App { root, entries: es, sel: 0, table: t, has_table: true, sql: "SELECT name, SUM(qty) AS q FROM data GROUP BY name ORDER BY q DESC", db_for: 0, res: Res.empty(), show_res: false, cache: "/tmp/vein-test-cache-ui.db", view: 0, fix: FieldIndex.empty(), fix_for: 0, fq: "", fmask: 0, fpct: 0, fsel: "", fval: "" }
+    let app = App { root, entries: es, sel: 0, table: t, has_table: true, sql: "SELECT name, SUM(qty) AS q FROM data GROUP BY name ORDER BY q DESC", db_for: 0, res: Res.empty(), show_res: false, cache: "/tmp/vein-test-cache-ui.db", view: 0, fix: FieldIndex.empty(), fix_for: 0, fq: "", fmask: 0, fpct: 0, fsel: "", fval: "", ijob: index_idle(), ion: false, gen: 0, ljob: load_idle(), lon: false }
+    provide { std.sys.Host } { let _ = build_db(app.table, app.cache) }
+    app.db_for = 1
     provide { std.sys.Host } { run_sql(mut app) }
     assert app.show_res
     assert app.res.error.len() == 0
@@ -143,7 +145,7 @@ test "fields view draws one frame" {
     let es = provide { std.sys.Host } { scan("/tmp/vein-test-fields-ui") }
     let t = provide { std.sys.Host } { load_table(es[0]) }
     let ix = provide { std.sys.Host } { build_index(es[0]) }
-    let app = App { root: "/tmp/vein-test-fields-ui", entries: es, sel: 0, table: t, has_table: true, sql: "", db_for: 0, res: Res.empty(), show_res: false, cache: "/tmp/vein-test-cache-f.db", view: 1, fix: ix, fix_for: 1, fq: "user", fmask: 0, fpct: 0, fsel: "user.email", fval: "a" }
+    let app = App { root: "/tmp/vein-test-fields-ui", entries: es, sel: 0, table: t, has_table: true, sql: "", db_for: 0, res: Res.empty(), show_res: false, cache: "/tmp/vein-test-cache-f.db", view: 1, fix: ix, fix_for: 1, fq: "user", fmask: 0, fpct: 0, fsel: "user.email", fval: "a", ijob: index_idle(), ion: false, gen: 0, ljob: load_idle(), lon: false }
     let w = ui.Scene.open<Msg>(64, 1100.0, 700.0)
     let sh = ui.FakeShell {}
     let _ = w.step_with(app, mut sh, ui.OutlineText {}, draw)
@@ -166,7 +168,9 @@ test "json field query runs through SQL" {
     let _ = provide { std.sys.Host } { try { std.sys.write_text("${root}/f.jsonl", body)? } catch { std.sys.IoError { .. } => () } }
     let es = provide { std.sys.Host } { scan(root) }
     let t = provide { std.sys.Host } { load_table(es[0]) }
-    let app = App { root, entries: es, sel: 0, table: t, has_table: true, sql: field_sql("user.email", 2u8, "b@"), db_for: 0, res: Res.empty(), show_res: false, cache: "/tmp/vein-test-cache-fsql.db", view: 0, fix: FieldIndex.empty(), fix_for: 0, fq: "", fmask: 0, fpct: 0, fsel: "", fval: "" }
+    let app = App { root, entries: es, sel: 0, table: t, has_table: true, sql: field_sql("user.email", 2u8, "b@"), db_for: 0, res: Res.empty(), show_res: false, cache: "/tmp/vein-test-cache-fsql.db", view: 0, fix: FieldIndex.empty(), fix_for: 0, fq: "", fmask: 0, fpct: 0, fsel: "", fval: "", ijob: index_idle(), ion: false, gen: 0, ljob: load_idle(), lon: false }
+    provide { std.sys.Host } { let _ = build_db(app.table, app.cache) }
+    app.db_for = 1
     provide { std.sys.Host } { run_sql(mut app) }
     assert app.res.error == ""
     assert app.res.nrows == 1
@@ -200,4 +204,39 @@ test "pretty-printed json array and single object become records" {
     let ix2 = provide { std.sys.Host } { build_index(es[1 - ia]) }
     assert ix2.records == 1
     assert filter_fields(ix2, "tags[]", 0u8, 0).len() == 1
+}
+
+test "index job runs in steps and can be abandoned" {
+    let root = "/tmp/vein-test-job"
+    let _ = provide { std.sys.Host } { try { std.sys.Fs.create_dir(root)? } catch { std.sys.IoError { .. } => () } }
+    let _ = provide { std.sys.Host } { try { std.sys.write_text("${root}/j.jsonl", "{\"a\":1}\n{\"a\":2,\"b\":\"x\"}\n")? } catch { std.sys.IoError { .. } => () } }
+    let es = provide { std.sys.Host } { scan(root) }
+    let j = provide { std.sys.Host } { index_begin(es[0]) }
+    assert !j.done
+    let steps: u64 = 0
+    while !j.done && steps < 10 {
+        provide { std.sys.Host } { index_step(mut j) }
+        steps = steps + 1
+    }
+    assert j.done
+    let ix = provide { std.sys.Host } { index_finish(j) }
+    assert ix.records == 2
+    assert filter_fields(ix, "b", 0u8, 0).len() == 1
+}
+
+test "sql load job runs in slices" {
+    let root = "/tmp/vein-test-load"
+    let _ = provide { std.sys.Host } { try { std.sys.Fs.create_dir(root)? } catch { std.sys.IoError { .. } => () } }
+    let _ = provide { std.sys.Host } { try { std.sys.write_text("${root}/t.csv", "a,b\n1,x\n2,y\n3,z\n")? } catch { std.sys.IoError { .. } => () } }
+    let es = provide { std.sys.Host } { scan(root) }
+    let t = provide { std.sys.Host } { load_table(es[0]) }
+    let j = load_begin(t)
+    assert !j.done
+    let n: u64 = 0
+    while !j.done && n < 10 {
+        provide { std.sys.Host } { load_step(t, "/tmp/vein-test-load/c.db", mut j) }
+        n = n + 1
+    }
+    assert j.done && !j.failed
+    assert load_pct(j) == 100
 }

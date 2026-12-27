@@ -6,7 +6,7 @@ namespace vein
 priv fn rgb(hex: u32) -> ui.Color { ui.Color.from_rgb(hex, 1.0) }
 
 @derive(Eq, Show)
-pub enum Msg { SelField { ix: u64 }, SetFval { text: str }, FieldSql { mode: u8 }, ShowFields, ShowRows, SetFq { text: str }, ToggleType { bit: u8 }, SetPct { pct: u64 }, Open { ix: u64 }, Wheel { dy: f32 }, Page { dir: i64 }, Home, End, Quit, SetSql { text: str }, Run, Browse }
+pub enum Msg { SelField { ix: u64 }, SetFval { text: str }, FieldSql { mode: u8 }, ShowFields, ShowRows, SetFq { text: str }, ToggleType { bit: u8 }, SetPct { pct: u64 }, Open { ix: u64 }, Wheel { dy: f32 }, Page { dir: i64 }, Home, End, Quit, SetSql { text: str }, Run, Browse, IndexStep { gen: u64 }, LoadStep { gen: u64 }, CancelJob }
 
 pub struct App {
     root: str,
@@ -27,14 +27,15 @@ pub struct App {
     fpct: u64,
     fsel: str,
     fval: str,
+    ijob: IndexJob,
+    ion: bool,
+    gen: u64,
+    ljob: LoadJob,
+    lon: bool,
 }
 
 priv fn run_sql(mut s: App) needs { std.sys.Fs, std.sys.Clock } {
     if !s.has_table || s.sql.len() == 0 { return }
-    if s.db_for != s.sel + 1 {
-        if build_db(s.table, s.cache) { s.db_for = s.sel + 1 }
-        else { s.res = Res.failed("Could not load this file into SQL."); s.show_res = true; return }
-    }
     let t0 = std.perf.now_ns()
     let opened: Option<bsqlite.Database> = try { .Some(bsqlite.Database.open(s.cache)?) } catch { _ => .None }
     match opened {
@@ -53,6 +54,16 @@ priv fn run_sql(mut s: App) needs { std.sys.Fs, std.sys.Clock } {
     s.show_res = true
 }
 
+// Run the query now if the table is loaded; otherwise start loading it in slices.
+priv fn start_run(mut s: App, mut cmds: ui.Cmds<Msg>) needs { std.sys.Fs, std.sys.Clock } {
+    if !s.has_table || s.sql.len() == 0 || s.lon { return }
+    if s.db_for == s.sel + 1 { run_sql(mut s); return }
+    s.gen = s.gen + 1
+    s.ljob = load_begin(s.table)
+    s.lon = true
+    cmds.after(std.time.Duration { ns: 1000000 }, Msg.LoadStep { gen: s.gen })
+}
+
 priv fn open_entry(mut s: App, ix: u64) needs { std.sys.Fs } {
     if ix >= s.entries.len() { return }
     s.sel = ix
@@ -65,6 +76,9 @@ priv fn open_entry(mut s: App, ix: u64) needs { std.sys.Fs } {
     s.fpct = 0
     s.fsel = ""
     s.fval = ""
+    s.ion = false
+    s.lon = false
+    s.gen = s.gen + 1
     s.table = load_table(s.entries[ix])
     s.has_table = true
 }
@@ -89,6 +103,11 @@ priv fn draw_fields(s: App, mut v: ui.View<Msg>) {
     let st_bar = v.style(ui.Style { pad: ui.Insets.xy(8.0, 6.0) })
     let st_sel = v.style(ui.Style { bg: .Some(rgb(0xfee2e2u32)) })
     let st_none = v.style(ui.Style { hover_bg: .Some(rgb(0xf4f4f5u32)) })
+    if s.ion {
+        v.text("prog", "Indexing fields... ${index_pct(s.ijob)}%", st_pad)
+        chip(mut v, "cancel", "Cancel", false, Msg.CancelJob)
+        return
+    }
     let ix = s.fix
     if ix.error.len() > 0 {
         v.text("ferr", ix.error, st_pad)
@@ -201,6 +220,10 @@ priv fn draw(s: App, mut v: ui.View<Msg>) {
                         v.on_click(Msg.Run)
                         v.text("l", "Run", st_btn)
                     }
+                    if s.lon {
+                        v.text("lp", "Loading ${load_pct(s.ljob)}%", st_muted)
+                        chip(mut v, "lcancel", "Cancel", false, Msg.CancelJob)
+                    }
                     if s.show_res {
                         v.col("back", ui.Box { style: st_item }) { mut v =>
                             v.on_click(Msg.Browse)
@@ -266,7 +289,7 @@ priv fn draw(s: App, mut v: ui.View<Msg>) {
 pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Clock } {
     let root = std.sys.Env.arg(0) ?? "."
     let entries = scan(root)
-    let app = App { root, entries, sel: 0, table: Table.empty(), has_table: false, sql: "", db_for: 0, res: Res.empty(), show_res: false, cache: CACHE_PATH, view: 0, fix: FieldIndex.empty(), fix_for: 0, fq: "", fmask: 0, fpct: 0, fsel: "", fval: "" }
+    let app = App { root, entries, sel: 0, table: Table.empty(), has_table: false, sql: "", db_for: 0, res: Res.empty(), show_res: false, cache: CACHE_PATH, view: 0, fix: FieldIndex.empty(), fix_for: 0, fq: "", fmask: 0, fpct: 0, fsel: "", fval: "", ijob: index_idle(), ion: false, gen: 0, ljob: load_idle(), lon: false }
     if app.entries.len() > 0 { open_entry(mut app, 0) }
     provide { ui.WindowHost } {
         ui.app.run("Vein", 1100.0, 700.0, app, draw, |mut s, move msg, mut cmds| {
@@ -274,7 +297,7 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Cloc
                 Msg.Open { ix } => { open_entry(mut s, ix) },
                 Msg.Wheel { dy } => { if s.show_res { let _ = s.res.list.scroll_by(dy) } else if s.has_table { let _ = s.table.list.scroll_by(dy) } },
                 Msg.SetSql { text } => { s.sql = text },
-                Msg.Run => { run_sql(mut s) },
+                Msg.Run => { start_run(mut s, mut cmds) },
                 Msg.Browse => { s.show_res = false },
                 Msg.ShowRows => { s.view = 0 },
                 Msg.SelField { ix } => { s.fsel = s.fix.fields[ix].path.clone() },
@@ -292,13 +315,43 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Cloc
                     } else {
                         s.sql = q
                         s.view = 0
-                        run_sql(mut s)
+                        start_run(mut s, mut cmds)
                     }
                 },
                 Msg.ShowFields => {
                     s.view = 1
-                    if s.fix_for != s.sel + 1 { s.fix = build_index(s.entries[s.sel]); s.fix_for = s.sel + 1 }
+                    if s.fix_for != s.sel + 1 && !s.ion {
+                        s.gen = s.gen + 1
+                        s.ijob = index_begin(s.entries[s.sel])
+                        s.ion = true
+                        cmds.after(std.time.Duration { ns: 1000000 }, Msg.IndexStep { gen: s.gen })
+                    }
                 },
+                Msg.IndexStep { gen } => {
+                    if s.ion && gen == s.gen {
+                        index_step(mut s.ijob)
+                        if s.ijob.done {
+                            s.fix = index_finish(s.ijob.clone())
+                            s.fix_for = s.sel + 1
+                            s.ion = false
+                        } else {
+                            cmds.after(std.time.Duration { ns: 1000000 }, Msg.IndexStep { gen: s.gen })
+                        }
+                    }
+                },
+                Msg.LoadStep { gen } => {
+                    if s.lon && gen == s.gen {
+                        load_step(s.table, s.cache, mut s.ljob)
+                        if s.ljob.done {
+                            s.lon = false
+                            if s.ljob.failed { s.res = Res.failed("Could not load this file into SQL."); s.show_res = true }
+                            else { s.db_for = s.sel + 1; run_sql(mut s) }
+                        } else {
+                            cmds.after(std.time.Duration { ns: 1000000 }, Msg.LoadStep { gen: s.gen })
+                        }
+                    }
+                },
+                Msg.CancelJob => { s.lon = false; s.ion = false; s.gen = s.gen + 1; s.view = 0 },
                 Msg.SetFq { text } => { s.fq = text },
                 Msg.ToggleType { bit } => { s.fmask = s.fmask ^ bit },
                 Msg.SetPct { pct } => { s.fpct = pct },

@@ -83,9 +83,8 @@ pub fn type_name(k: u8) -> str {
     if k == T_INT { "INTEGER" } else if k == T_REAL { "REAL" } else { "TEXT" }
 }
 
-priv fn fill(mut db: bsqlite.Database, t: Table) needs { std.sys.Fs } fails { bsqlite.Error } {
+priv fn create_table(mut db: bsqlite.Database, t: Table, kinds: Vec<u8>) needs { std.sys.Fs } fails { bsqlite.Error } {
     let _ = db.exec("DROP TABLE IF EXISTS data")?
-    let kinds = infer_types(t)
     let ncol = t.names.len()
     let ddl = std.bytes.Bytes.with_capacity(1024)
     ddl.push_str("CREATE TABLE data(")
@@ -99,11 +98,16 @@ priv fn fill(mut db: bsqlite.Database, t: Table) needs { std.sys.Fs } fails { bs
     }
     ddl.push_byte(41)
     let _ = db.exec(std.text.from_utf8_lossy(ddl.view_of()))?
+}
+
+// Insert rows [from, to) in one transaction.
+priv fn insert_rows(mut db: bsqlite.Database, t: Table, kinds: Vec<u8>, from: u64, to: u64) needs { std.sys.Fs } fails { bsqlite.Error } {
+    let ncol = t.names.len()
     let _ = db.exec("BEGIN")?
     let sql = std.bytes.Bytes.with_capacity(65536)
     let in_batch: u64 = 0
-    let r: u64 = 0
-    while r < t.rows() {
+    let r: u64 = from
+    while r < to {
         if in_batch == 0 { sql.clear(); sql.push_str("INSERT INTO data VALUES ") } else { sql.push_byte(44) }
         sql.push_byte(40)
         let c2: u64 = 0
@@ -128,18 +132,55 @@ priv fn fill(mut db: bsqlite.Database, t: Table) needs { std.sys.Fs } fails { bs
     let _ = db.exec("COMMIT")?
 }
 
-// Where the loaded table lives. One scratch file in the OS temp folder; each load replaces it.
-pub const CACHE_PATH: str = "/tmp/vein-cache.db"
+pub struct LoadJob {
+    kinds: Vec<u8>,
+    next: u64,
+    total: u64,
+    done: bool,
+    failed: bool,
+}
 
-// Load the table into the cache file. True on success.
-pub fn build_db(t: Table, path: str) -> bool needs { std.sys.Fs } {
+pub fn load_idle() -> LoadJob { LoadJob { kinds: Vec.new(), next: 0, total: 0, done: true, failed: false } }
+
+pub fn load_begin(t: Table) -> LoadJob {
+    LoadJob { kinds: infer_types(t), next: 0, total: t.rows(), done: false, failed: false }
+}
+
+pub fn load_pct(j: LoadJob) -> u64 {
+    if j.total == 0 { 0 } else { j.next * 100 / j.total }
+}
+
+const LOAD_ROWS: u64 = 20000
+
+// Load the next slice of rows into the cache file. The first slice creates the table.
+pub fn load_step(t: Table, path: str, mut j: LoadJob) needs { std.sys.Fs } {
+    if j.done { return }
+    // A fresh file is much cheaper than dropping a big old table.
+    if j.next == 0 { let _ = try { std.sys.Fs.remove(path)? } catch { _ => () } }
     let opened: Option<bsqlite.Database> = try { .Some(bsqlite.Database.open_rw(path)?) } catch { _ => .None }
     match opened {
         .Some(db) => {
-            let ok = try { fill(mut db, t)?; true } catch { _ => false }
+            let to = if j.next + LOAD_ROWS > j.total { j.total } else { j.next + LOAD_ROWS }
+            let first = j.next == 0
+            let ok = try {
+                if first { create_table(mut db, t, j.kinds.clone())? }
+                insert_rows(mut db, t, j.kinds.clone(), j.next, to)?
+                true
+            } catch { _ => false }
             bsqlite.Database.close(move db)
-            ok
+            if ok { j.next = to; if to >= j.total { j.done = true } }
+            else { j.failed = true; j.done = true }
         },
-        .None => false,
+        .None => { j.failed = true; j.done = true },
     }
+}
+
+// Where the loaded table lives. One scratch file in the OS temp folder; each load replaces it.
+pub const CACHE_PATH: str = "/tmp/vein-cache.db"
+
+// Load the whole table into the cache file in one go. True on success.
+pub fn build_db(t: Table, path: str) -> bool needs { std.sys.Fs } {
+    let j = load_begin(t)
+    while !j.done { load_step(t, path, mut j) }
+    !j.failed
 }
