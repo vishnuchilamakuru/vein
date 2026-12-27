@@ -63,3 +63,30 @@ test "csv quoting: delimiter, doubled quote, line break and quoted header" {
     assert t.cell(2, 1) == ""
     assert t.cell(2, 2) == "end"
 }
+
+test "sql loader infers types and answers a GROUP BY" {
+    let root = "/tmp/vein-test-sql"
+    let _ = provide { std.sys.Host } { try { std.sys.Fs.create_dir(root)? } catch { std.sys.IoError { .. } => () } }
+    let body = "id,\"na'me\",amt,code\n1,pen,2.5,007\n2,pen,3,008\n3,ink,x,009\n4,ink,,010\n"
+    let _ = provide { std.sys.Host } { try { std.sys.write_text("${root}/s.csv", body)? } catch { std.sys.IoError { .. } => () } }
+    let es = provide { std.sys.Host } { scan(root) }
+    let t = provide { std.sys.Host } { load_table(es[0]) }
+    let k = infer_types(t)
+    assert k[0] == 1u8
+    assert k[2] == 0u8
+    assert k[3] == 0u8
+    let n = provide { std.sys.Host } {
+        match build_db(t) {
+            .Some(db) => {
+                let out = try {
+                    let rs = db.query("SELECT \"na'me\", COUNT(*), SUM(id) FROM data GROUP BY 1 ORDER BY 1")?
+                    rs.len()
+                } catch { _ => 99 }
+                bsqlite.Database.close(move db)
+                out
+            },
+            .None => 98,
+        }
+    }
+    assert n == 2
+}

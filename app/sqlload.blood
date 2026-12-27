@@ -1,0 +1,140 @@
+namespace vein
+
+// Loads a Table into an in-memory bsqlite database as one table named `data`.
+// Column types are inferred from the first SAMPLE rows: INTEGER, REAL, else TEXT.
+// A cell that does not fit its column's type is stored as text, never dropped.
+
+const SAMPLE: u64 = 200
+const BATCH: u64 = 500
+const T_TEXT: u8 = 0
+const T_INT: u8 = 1
+const T_REAL: u8 = 2
+
+// 0 = not a number, 1 = integer shape, 2 = real shape.
+priv fn num_shape(s: str) -> u8 {
+    let n = s.len()
+    if n == 0 || n > 18 { return 0 }
+    let i: u64 = 0
+    if s.byte(0) == 45 { i = 1 }
+    if i >= n { return 0 }
+    // leading zero ("007") is text, except "0" and "0.5"
+    if s.byte(i) == 48 && i + 1 < n && s.byte(i + 1) != 46 { return 0 }
+    let digits: u64 = 0
+    let dots: u64 = 0
+    while i < n {
+        let c = s.byte(i)
+        if c >= 48 && c <= 57 { digits = digits + 1 }
+        else if c == 46 { dots = dots + 1 }
+        else { return 0 }
+        i = i + 1
+    }
+    if digits == 0 || dots > 1 || s.byte(n - 1) == 46 { return 0 }
+    if dots == 1 { 2 } else { 1 }
+}
+
+priv fn push_quoted(mut out: std.bytes.Bytes, s: str) {
+    out.push_byte(39)
+    let i: u64 = 0
+    while i < s.len() {
+        let c = s.byte(i)
+        if c == 39 { out.push_byte(39) }
+        out.push_byte(c)
+        i = i + 1
+    }
+    out.push_byte(39)
+}
+
+priv fn push_ident(mut out: std.bytes.Bytes, s: str) {
+    out.push_byte(34)
+    let i: u64 = 0
+    while i < s.len() {
+        let c = s.byte(i)
+        if c == 34 { out.push_byte(34) }
+        out.push_byte(c)
+        i = i + 1
+    }
+    out.push_byte(34)
+}
+
+pub fn infer_types(t: Table) -> Vec<u8> {
+    let ncol = t.names.len()
+    let kinds: Vec<u8> = Vec.new()
+    let c: u64 = 0
+    while c < ncol {
+        let kind: u8 = 255
+        let r: u64 = 0
+        while r < t.rows() && r < SAMPLE {
+            let v = t.cell(r, c)
+            if v.len() > 0 {
+                let sh = num_shape(v)
+                if sh == 0 { kind = T_TEXT; break }
+                if sh == 2 { kind = T_REAL }
+                else if kind == 255 { kind = T_INT }
+            }
+            r = r + 1
+        }
+        kinds.push(if kind == 255 { T_TEXT } else { kind })
+        c = c + 1
+    }
+    kinds
+}
+
+pub fn type_name(k: u8) -> str {
+    if k == T_INT { "INTEGER" } else if k == T_REAL { "REAL" } else { "TEXT" }
+}
+
+priv fn fill(mut db: bsqlite.Database, t: Table) needs { std.sys.Fs } fails { bsqlite.Error } {
+    let kinds = infer_types(t)
+    let ncol = t.names.len()
+    let ddl = std.bytes.Bytes.with_capacity(1024)
+    ddl.push_str("CREATE TABLE data(")
+    let c: u64 = 0
+    while c < ncol {
+        if c > 0 { ddl.push_str(", ") }
+        push_ident(mut ddl, t.names[c])
+        ddl.push_byte(32)
+        ddl.push_str(type_name(kinds[c]))
+        c = c + 1
+    }
+    ddl.push_byte(41)
+    let _ = db.exec(std.text.from_utf8_lossy(ddl.view_of()))?
+    let _ = db.exec("BEGIN")?
+    let sql = std.bytes.Bytes.with_capacity(65536)
+    let in_batch: u64 = 0
+    let r: u64 = 0
+    while r < t.rows() {
+        if in_batch == 0 { sql.clear(); sql.push_str("INSERT INTO data VALUES ") } else { sql.push_byte(44) }
+        sql.push_byte(40)
+        let c2: u64 = 0
+        while c2 < ncol {
+            if c2 > 0 { sql.push_byte(44) }
+            let v = t.cell(r, c2)
+            let k = kinds[c2]
+            if k != T_TEXT && v.len() == 0 { sql.push_str("NULL") }
+            else if k != T_TEXT && num_shape(v) != 0 { sql.push_str(v) }
+            else { push_quoted(mut sql, v) }
+            c2 = c2 + 1
+        }
+        sql.push_byte(41)
+        in_batch = in_batch + 1
+        r = r + 1
+        if in_batch == BATCH {
+            let _ = db.exec(std.text.from_utf8_lossy(sql.view_of()))?
+            in_batch = 0
+        }
+    }
+    if in_batch > 0 { let _ = db.exec(std.text.from_utf8_lossy(sql.view_of()))? }
+    let _ = db.exec("COMMIT")?
+}
+
+// Some(db) on success; None (db closed) when loading failed.
+pub fn build_db(t: Table) -> Option<bsqlite.Database> needs { std.sys.Fs } {
+    let opened: Option<bsqlite.Database> = try { .Some(bsqlite.Database.open_memory_rw()?) } catch { _ => .None }
+    match opened {
+        .Some(db) => {
+            let ok = try { fill(mut db, t)?; true } catch { _ => false }
+            if ok { .Some(db) } else { bsqlite.Database.close(move db); .None }
+        },
+        .None => .None,
+    }
+}
