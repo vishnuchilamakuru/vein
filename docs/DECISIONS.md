@@ -18,11 +18,11 @@ A running log so any session (human or agent) can pick the project up cold.
 ## Week-1 spike (see spike/RESULTS.md)
 - Field index over 1 GB JSONL: about 1.9 s, 5.8 MB peak memory. GO.
 - CSV into bsqlite, 1M rows: about 0.65 s, GROUP BY 64 to 94 ms. GO. Missing SQL features: WITH RECURSIVE, RIGHT/FULL joins, REGEXP, EXPLAIN, ATTACH, json_group_*.
-- Grid (pkg/ui VList): headless frame about 156 us average. GO WITH CHANGES until live smoothness is measured.
+- Grid (pkg/ui VList): headless frame about 156 us average. Live window run (2026-12-27): about 55 us average, max 317 us, 0 frames over 20 ms. GO WITH CHANGES: not vsync-paced, so judge trackpad scrolling by eye.
 
 ## Open items
-- **Live grid scroll check is not done.** Run `gridui spike/data/orders.csv 600` and press `b`. Record the printed line in spike/RESULTS.md.
-- A `--auto` flag was tried and dropped: `ui.app.run` has no startup hook, and a hand-copied run loop stalls the frame driver. Options: press `b` by hand, grant terminal Accessibility so an agent can send the key, or ask the Blood authors for an init hook.
+- Live grid scroll check done (numbers in spike/RESULTS.md). Remaining: judge trackpad scrolling by eye.
+- A `--auto` flag was tried and dropped: `ui.app.run` has no startup hook, and a hand-copied run loop stalls the frame driver. Pressing `b` by hand works.
 - Not started: cold-cache field-index run, trying pkg/csv, keyset paging and JOIN measurements.
 
 ## Links

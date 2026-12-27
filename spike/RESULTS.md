@@ -12,7 +12,7 @@ reproducible: `spike/tools/gen_jsonl.py` (1 GiB, 3,566,982 ragged records) and `
 |---|---|
 | 3. Streaming field index (1 GB JSONL) | **GO** |
 | 4. CSV into in-memory SQLite via pkg/bsqlite, GROUP BY | **GO** (watch SQL dialect gaps) |
-| 5. Virtualized grid in pkg/ui, 1M rows | **GO WITH CHANGES** (CPU side proven; live GPU frame times and visual smoothness not verified here) |
+| 5. Virtualized grid in pkg/ui, 1M rows | **GO WITH CHANGES** (CPU side proven; live run shows no stalls; true vsync-paced smoothness still to be judged by eye) |
 
 ## Install (step 1)
 
@@ -101,11 +101,21 @@ Sanity checks in the test: 47 rows realized, the list reached row 29,990 after 6
 What this does and does not show: the headless run proves that building a frame for a 1M-row virtual
 list is about 0.16 ms of CPU, far below the 16.7 ms budget, and that cost does not depend on row count.
 It uses `ui.OutlineText` (a fake font) and no GPU, so real text shaping and GPU presentation are not
-included. I could not observe the live window's smoothness: this session cannot take screenshots or send
-keystrokes (`screencapture` and `osascript` are blocked), so there are no live frame-time numbers.
-To get them: `blood build gridui.main -o gridui` in `spike/grid-ui`, run `gridui ../data/orders.csv 600`,
-click the window, press `b` (runs a 600-frame auto-scroll and prints avg/p50/p95/p99/max frame interval
-to the terminal, then quits); or just scroll with the trackpad and judge.
+included.
+
+Live window run (2026-12-27, run by hand on the dev Mac, `gridui orders.csv 600`, press `b`; two runs):
+
+| Run | frames | avg | p50 | p95 | p99 | max | over 20 ms |
+|---|---|---|---|---|---|---|---|
+| 1 | 599 | 58 us | 54 us | 79 us | 86 us | 317 us | 0 |
+| 2 | 599 | 53 us | 52 us | 72 us | 80 us | 100 us | 0 |
+
+How to read this: the number is the gap between consecutive scroll messages handled by the app, which is
+the CPU work per step in the live loop (scroll plus the next frame's build). It is not vsync-paced
+present time, so it does not prove 60 fps on screen. What it does show: in a real window, with the real
+font and 1M rows, there were no stalls (nothing near 16.7 ms, max 0.3 ms), and the cost matches the
+headless estimate. Whether the scroll looks smooth on a trackpad is still a by-eye check; a vsync-paced
+measure needs a present-time counter, which `pkg/ui` does not expose yet.
 
 Findings:
 - `pkg/ui` has no built-in frame-time counter; the spike measures intervals itself.
@@ -126,7 +136,7 @@ Findings:
 
 ## Suggested next steps
 
-1. Run the live window benchmark by hand and record the numbers (5 minutes).
+1. Done: live window benchmark recorded above. Remaining: judge trackpad scrolling by eye.
 2. Cold-cache run of step 3 (`sudo purge` first) to get a disk-bound number for the demo.
 3. Try `pkg/csv` for quoting and delimiter detection; decide the loader (own scanner vs `pkg/csv`).
 4. Measure SQL window paging (keyset) on a 1M-row result and a JOIN across two 1M-row tables.
