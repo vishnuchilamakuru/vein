@@ -27,7 +27,7 @@ A running log so any session (human or agent) can pick the project up cold.
 ## Open items
 - Live grid scroll check done (numbers in spike/RESULTS.md). Remaining: judge trackpad scrolling by eye.
 - A `--auto` flag was tried and dropped: `ui.app.run` has no startup hook, and a hand-copied run loop stalls the frame driver. Pressing `b` by hand works.
-- Not started: cold-cache field-index run, trying pkg/csv, keyset paging and JOIN measurements.
+- pkg/csv evaluated: use it as the loader (quoting correct; the package has no delimiter sniffer, prototype in spike/csv-eval). Not started: cold-cache field-index run (needs sudo purge), keyset paging and JOIN measurements.
 
 ## Links
 - Repo: https://github.com/vishnuchilamakuru/vein
