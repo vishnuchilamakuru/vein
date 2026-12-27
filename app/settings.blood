@@ -122,6 +122,43 @@ pub fn settings_clear_widths(mut cfg: Settings) -> u64 {
     n
 }
 
+const RESULT_KEEP: u64 = 20
+
+// The settings key for a SQL result: the file path and the query with every run of white space
+// collapsed to one space (so a reformatted query keeps its widths). Starts with "sql:".
+pub fn result_key(path: str, sql: str) -> str {
+    let norm = ""
+    let gap = false
+    for i in 0..sql.len() {
+        let b = sql.byte(i)
+        if b == 32u8 || b == 9u8 || b == 10u8 || b == 13u8 {
+            gap = norm.len() > 0
+        } else {
+            if gap { norm = "${norm} "; gap = false }
+            norm = "${norm}${sql[i..i + 1]}"
+        }
+    }
+    "sql:${path}:${norm}"
+}
+
+// Save widths for a SQL result, keeping only the 20 most recently added result entries.
+pub fn settings_put_result(mut cfg: Settings, move key: str, move ws: str) {
+    settings_put(mut cfg, key, ws)
+    let count: u64 = 0
+    for i in 0..cfg.files.len() { if cfg.files[i].len() > 4 && cfg.files[i][0..4] == "sql:" { count = count + 1 } }
+    while count > RESULT_KEEP {
+        let drop: u64 = cfg.files.len()
+        for i in 0..cfg.files.len() { if drop == cfg.files.len() && cfg.files[i].len() > 4 && cfg.files[i][0..4] == "sql:" { drop = i } }
+        if drop == cfg.files.len() { break }
+        let nf: Vec<str> = Vec.new()
+        let nw: Vec<str> = Vec.new()
+        for i in 0..cfg.files.len() { if i != drop { nf.push(cfg.files[i].clone()); nw.push(cfg.wstr[i].clone()) } }
+        cfg.files = nf
+        cfg.wstr = nw
+        count = count - 1
+    }
+}
+
 pub fn settings_widths(cfg: Settings, path: str) -> Option<Vec<f32>> {
     let i: u64 = 0
     while i < cfg.files.len() {

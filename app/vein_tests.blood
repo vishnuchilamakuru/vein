@@ -529,6 +529,22 @@ test "fit column: content width, clamped, table and result, saved" {
     assert app.res.widths[0] == 95.0
     // out-of-range column is ignored
     apply_fit(mut app, false, 9)
+    // result widths are saved under the file and query, and come back for a fresh result
+    app.sql = "SELECT n FROM data"
+    provide { std.sys.Host } { save_res_widths(mut app) }
+    app.res.widths[0] = 777.0
+    apply_saved_res_widths(mut app)
+    assert app.res.widths[0] == 95.0
+    // a different query, or a different column count, keeps the fresh widths
+    app.res.widths[0] = 321.0
+    app.sql = "SELECT n AS m FROM data"
+    apply_saved_res_widths(mut app)
+    assert app.res.widths[0] == 321.0
+    app.sql = "SELECT n FROM data"
+    app.res.widths.push(10.0)
+    apply_saved_res_widths(mut app)
+    assert app.res.widths[0] == 321.0
+    app.res.widths = [95.0]
     // fit all: table columns reset to defaults first, then every column is fitted
     app.table.widths[1] = 100.0
     app.table.widths[2] = 100.0
@@ -624,4 +640,29 @@ test "system theme: follow flag is saved, OS text is parsed, probe answers" {
     let has = false
     for i in 0..pit.len() { if pit[i].msg == Msg.ToggleFollow { has = true } }
     assert has
+}
+
+test "result widths: keyed by file and query, applied on a matching column count, capped at 20" {
+    // white space in the query does not change the key
+    assert result_key("/d/a.csv", "SELECT  a,\n b\tFROM data ") == result_key("/d/a.csv", "SELECT a, b FROM data")
+    assert result_key("/d/a.csv", "SELECT 1") != result_key("/d/b.csv", "SELECT 1")
+    assert result_key("/d/a.csv", "SELECT 1") != result_key("/d/a.csv", "SELECT 2")
+    assert result_key("/d/a.csv", "x").len() > 4
+
+    // 25 results are saved, only the newest 20 remain, and table entries are never dropped
+    let cfg = Settings.empty()
+    settings_put(mut cfg, "/d/a.csv", "100,100")
+    for i in 0..25 { settings_put_result(mut cfg, "sql:/d/a.csv:q${i}", "50,60") }
+    assert cfg.files.len() == 21
+    assert settings_widths(cfg.clone(), "/d/a.csv").is_some()
+    assert settings_widths(cfg.clone(), "sql:/d/a.csv:q0").is_none()
+    assert settings_widths(cfg.clone(), "sql:/d/a.csv:q4").is_none()
+    assert settings_widths(cfg.clone(), "sql:/d/a.csv:q5").is_some()
+    assert settings_widths(cfg.clone(), "sql:/d/a.csv:q24").is_some()
+
+    // saved to the file and read back
+    let back = settings_parse(settings_render(cfg.clone()))
+    assert back.files.len() == 21
+    let ws = settings_widths(back, "sql:/d/a.csv:q24") ?? Vec.new()
+    assert ws.len() == 2 && ws[1] == 60.0
 }

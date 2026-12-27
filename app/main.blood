@@ -60,6 +60,7 @@ priv fn run_sql(mut s: App) needs { std.sys.Fs, std.sys.Clock } {
         },
         .None => { s.res = Res.failed("Could not open the SQL cache.") },
     }
+    apply_saved_res_widths(mut s)
     s.show_res = true
 }
 
@@ -296,6 +297,20 @@ pub fn apply_fit_all(mut s: App) {
     } else if s.has_table {
         for c in 0..s.table.widths.len() { s.table.widths[c] = Table.fit_width(s.table, c) }
     }
+}
+
+// Remember the widths of the SQL result that is showing (keyed by file and query text).
+priv fn save_res_widths(mut s: App) needs { std.sys.Fs } {
+    if !s.has_table || s.res.widths.len() == 0 { return }
+    settings_put_result(mut s.cfg, result_key(s.entries[s.sel].path.clone(), s.sql.clone()), widths_text(s.res.widths.clone()))
+    settings_save(s.cfg_path.clone(), s.cfg.clone())
+}
+
+// A fresh result gets the widths saved for the same file and query, when the column count matches.
+pub fn apply_saved_res_widths(mut s: App) {
+    if !s.has_table || s.res.widths.len() == 0 { return }
+    let .Some(ws) = settings_widths(s.cfg.clone(), result_key(s.entries[s.sel].path.clone(), s.sql.clone())) else { return }
+    if ws.len() == s.res.widths.len() { s.res.widths = ws }
 }
 
 priv fn save_table_widths(mut s: App) needs { std.sys.Fs } {
@@ -598,14 +613,14 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Cloc
                 Msg.MenuPick { ix } => { menu_pick(mut s, mut cmds, ix) },
                 Msg.ColDrag { res, c, kind, dx } => {
                     apply_drag(mut s, res, c, kind, dx)
-                    if kind == 2 && !res { save_table_widths(mut s) }
+                    if kind == 2 { if res { save_res_widths(mut s) } else { save_table_widths(mut s) } }
                 },
                 Msg.ShowSettings => { s.settings_on = true },
                 Msg.HideSettings => { s.settings_on = false },
                 Msg.ResetWidths => { reset_widths_all(mut s) },
                 Msg.FitCol { res, c } => {
                     apply_fit(mut s, res, c)
-                    if !res { save_table_widths(mut s) }
+                    if res { save_res_widths(mut s) } else { save_table_widths(mut s) }
                 },
                 Msg.ToggleFollow => {
                     s.cfg.follow = !s.cfg.follow
@@ -618,7 +633,7 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Cloc
                 },
                 Msg.FitAll => {
                     apply_fit_all(mut s)
-                    if !s.show_res { save_table_widths(mut s) }
+                    if s.show_res { save_res_widths(mut s) } else { save_table_widths(mut s) }
                 },
                 Msg.ToggleTheme => { s.dark = !s.dark; s.cfg.dark = s.dark; s.cfg.follow = false; settings_save(s.cfg_path.clone(), s.cfg.clone()) },
                 Msg.CancelJob => { stop_query(mut s); s.lon = false; s.ion = false; s.gen = s.gen + 1; s.view = 0 },
@@ -633,6 +648,7 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Cloc
                     if s.qon && gen == s.gen {
                         if qj_done(s.qout.clone()) {
                             s.res = qj_take(s.qout.clone())
+                            apply_saved_res_widths(mut s)
                             s.qon = false
                             s.qpid = 0
                             s.show_res = true
