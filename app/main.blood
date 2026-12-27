@@ -4,7 +4,7 @@ namespace vein
 // selected one in a virtual grid with a column header. Light theme. Usage: vein [file-or-folder]
 
 @derive(Eq, Show)
-pub enum Msg { SelField { ix: u64 }, SetFval { text: str }, FieldSql { mode: u8 }, ShowFields, ShowRows, SetFq { text: str }, ToggleType { bit: u8 }, SetPct { pct: u64 }, Open { ix: u64 }, Wheel { dy: f32 }, Page { dir: i64 }, Home, End, Quit, SetSql { text: str }, Run, Browse, IndexStep { gen: u64 }, LoadStep { gen: u64 }, CancelJob, ToggleTheme, OpenMenu, CloseMenu, SetMq { text: str }, MenuMove { d: i64 }, MenuRun, MenuPick { ix: u64 }, ColDrag { res: bool, c: u64, kind: u8, dx: f32 }, Step { dir: i64 }, QueryPoll { gen: u64 } }
+pub enum Msg { SelField { ix: u64 }, SetFval { text: str }, FieldSql { mode: u8 }, ShowFields, ShowRows, SetFq { text: str }, ToggleType { bit: u8 }, SetPct { pct: u64 }, Open { ix: u64 }, Wheel { dy: f32 }, Page { dir: i64 }, Home, End, Quit, SetSql { text: str }, Run, Browse, IndexStep { gen: u64 }, LoadStep { gen: u64 }, CancelJob, ToggleTheme, OpenMenu, CloseMenu, SetMq { text: str }, MenuMove { d: i64 }, MenuRun, MenuPick { ix: u64 }, ColDrag { res: bool, c: u64, kind: u8, dx: f32 }, Step { dir: i64 }, QueryPoll { gen: u64 }, FitCol { res: bool, c: u64 } }
 
 pub struct App {
     root: str,
@@ -221,6 +221,11 @@ priv fn draw_head(mut v: ui.View<Msg>, names: Vec<str>, widths: Vec<f32>, is_res
                         Option.Some(Msg.ColDrag { res: is_res, c, kind: k, dx: ev.x - ev.start_x })
                     })
                 }
+                // a double-click on the grip fits the column; any other press stays a drag
+                v.on_input({ move ev => match ev.kind {
+                    .Down { clicks, .. } => if clicks >= 2 { ui.Reply.Send(Msg.FitCol { res: is_res, c }) } else { ui.Reply.Pass },
+                    _ => ui.Reply.Pass,
+                } })
             }
         }
     }
@@ -250,6 +255,21 @@ pub fn apply_drag(mut s: App, res: bool, c: u64, kind: u8, dx: f32) {
     if w < 40.0 { w = 40.0 }
     if w > 1200.0 { w = 1200.0 }
     if res { s.res.widths[c] = w } else { s.table.widths[c] = w }
+}
+
+// Double-click on a grip: fit that column to its content (table or SQL result).
+pub fn apply_fit(mut s: App, res: bool, c: u64) {
+    if res {
+        if c < s.res.widths.len() { s.res.widths[c] = Res.fit_width(s.res, c) }
+    } else if s.has_table && c < s.table.widths.len() {
+        s.table.widths[c] = Table.fit_width(s.table, c)
+    }
+}
+
+priv fn save_table_widths(mut s: App) needs { std.sys.Fs } {
+    if !s.has_table { return }
+    settings_put(mut s.cfg, s.entries[s.sel].path.clone(), widths_text(s.table.widths.clone()))
+    settings_save(s.cfg_path.clone(), s.cfg.clone())
 }
 
 priv fn draw_menu(s: App, mut v: ui.View<Msg>) {
@@ -502,10 +522,11 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Cloc
                 Msg.MenuPick { ix } => { menu_pick(mut s, mut cmds, ix) },
                 Msg.ColDrag { res, c, kind, dx } => {
                     apply_drag(mut s, res, c, kind, dx)
-                    if kind == 2 && !res && s.has_table {
-                        settings_put(mut s.cfg, s.entries[s.sel].path.clone(), widths_text(s.table.widths.clone()))
-                        settings_save(s.cfg_path.clone(), s.cfg.clone())
-                    }
+                    if kind == 2 && !res { save_table_widths(mut s) }
+                },
+                Msg.FitCol { res, c } => {
+                    apply_fit(mut s, res, c)
+                    if !res { save_table_widths(mut s) }
                 },
                 Msg.ToggleTheme => { s.dark = !s.dark; s.cfg.dark = s.dark; settings_save(s.cfg_path.clone(), s.cfg.clone()) },
                 Msg.CancelJob => { stop_query(mut s); s.lon = false; s.ion = false; s.gen = s.gen + 1; s.view = 0 },

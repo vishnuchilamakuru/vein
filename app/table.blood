@@ -173,6 +173,25 @@ priv fn csv_sniff(d: [u8], hs: u64, he: u64) -> u8 {
     best
 }
 
+// Width for a column fitted to its content: 7.5 pt per character over the first FIT_ROWS rows, kept between 40 and 1200.
+pub const FIT_ROWS: u64 = 1000
+
+pub fn fit_clamp(chars: u64) -> f32 {
+    let w = chars.to_f32() * 7.5 + 20.0
+    if w < 40.0 { 40.0 } else if w > 1200.0 { 1200.0 } else { w }
+}
+
+pub fn Table.fit_width(t: Table, c: u64) -> f32 {
+    let mx: u64 = t.names[c].len()
+    let rows = t.rows()
+    let lim = if rows < FIT_ROWS { rows } else { FIT_ROWS }
+    for r in 0..lim {
+        let l = t.cell(r, c).len()
+        if l > mx { mx = l }
+    }
+    fit_clamp(mx)
+}
+
 pub fn Table.cell(t: Table, r: u64, col: u64) -> str {
     if t.delim == 0u8 {
         if col == 0 { return plain_field(t.data.view_of(), t.starts[r], line_end(t, r), 0, 10u8) }

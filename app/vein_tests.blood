@@ -445,3 +445,45 @@ test "query child writes a result file that decodes back, with escapes and error
     let back = qj_decode(qj_encode(odd))
     assert back.nrows == 1 && back.names[0] == "a\tb" && back.cell(0, 0) == "x\ny\\z\t!"
 }
+
+test "fit column: content width, clamped, table and result, saved" {
+    let root = "/tmp/vein-test-fit"
+    let _ = provide { std.sys.Host } { try { std.sys.Fs.create_dir(root)? } catch { std.sys.IoError { .. } => () } }
+    let long = "0123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789"
+    let body = "a,b,c\n1,${long},x\n22,y,${long}${long}${long}${long}${long}${long}${long}${long}${long}${long}${long}${long}\n"
+    let _ = provide { std.sys.Host } { try { std.sys.write_text("${root}/f.csv", body)? } catch { std.sys.IoError { .. } => () } }
+    let es = provide { std.sys.Host } { scan(root) }
+    let t = provide { std.sys.Host } { load_table(es[0]) }
+    let cp = "/tmp/vein-test-fit/settings.txt"
+    let app = App { root, entries: es, sel: 0, table: t, has_table: true, sql: "", db_for: 0, res: Res.empty(), show_res: false, cache: "/tmp/vein-test-cache-fit.db", view: 0, fix: FieldIndex.empty(), fix_for: 0, fq: "", fmask: 0, fpct: 0, fsel: "", fval: "", ijob: index_idle(), ion: false, gen: 0, ljob: load_idle(), lon: false, dark: false, cfg: Settings.empty(), cfg_path: cp.clone(), menu_on: false, menu_q: "", menu_sel: 0, rs_base: 0.0 }
+    assert fit_clamp(0) == 40.0
+    assert fit_clamp(4) == 50.0
+    assert fit_clamp(100000) == 1200.0
+    // column a: widest cell is the 1-char name or "22": 2 chars -> 35 -> clamped to 40
+    apply_fit(mut app, false, 0)
+    assert app.table.widths[0] == 40.0
+    // column b: 100 chars -> 770, above the default clamp of 380
+    apply_fit(mut app, false, 1)
+    assert app.table.widths[1] == 770.0
+    // column c: 1200 chars -> clamp at 1200
+    apply_fit(mut app, false, 2)
+    assert app.table.widths[2] == 1200.0
+    // result grid
+    app.res = Res.empty()
+    app.res.names.push("n")
+    app.res.cells.push("abcdefghij")
+    app.res.nrows = 1
+    app.res.widths.push(500.0)
+    apply_fit(mut app, true, 0)
+    assert app.res.widths[0] == 95.0
+    // out-of-range column is ignored
+    apply_fit(mut app, false, 9)
+    // the message path saves the fitted table widths
+    provide { std.sys.Host } { save_table_widths(mut app) }
+    let back = provide { std.sys.Host } { settings_load(cp) }
+    let ws = settings_widths(back, app.entries[0].path.clone()) ?? Vec.new()
+    assert ws.len() == 3 && ws[1] == 770.0
+    let w = ui.Scene.open<Msg>(64, 1100.0, 700.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(app, mut sh, ui.OutlineText {}, draw)
+}

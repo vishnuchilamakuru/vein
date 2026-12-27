@@ -29,6 +29,16 @@ pub fn Res.failed(msg: str) -> Res {
     r
 }
 
+pub fn Res.fit_width(r: Res, c: u64) -> f32 {
+    let mx: u64 = r.names[c].len()
+    let lim = if r.nrows < FIT_ROWS { r.nrows } else { FIT_ROWS }
+    for i in 0..lim {
+        let l = r.cell(i, c).len()
+        if l > mx { mx = l }
+    }
+    fit_clamp(mx)
+}
+
 pub fn Res.cell(r: Res, row: u64, col: u64) -> str { r.cells[row * r.names.len() + col].clone() }
 
 priv fn show(v: view bsqlite.OwnedVal) -> str {
