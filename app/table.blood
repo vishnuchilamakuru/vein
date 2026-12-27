@@ -18,6 +18,7 @@ pub struct Table {
     load_ms: u64,
     error: str,
     note: str,
+    arrays: Vec<str>,
 }
 
 pub fn Table.empty() -> Table {
@@ -25,7 +26,7 @@ pub fn Table.empty() -> Table {
     let hd: Vec<bool> = Vec.new()
     Table {
         data: Vec.new(), starts: Vec.new(), names: Vec.new(), widths: Vec.new(), delim: 0u8, quoted: false,
-        list: ui.VList.from(16, 8, hs, hd, 600.0, 200.0), load_ms: 0, error: "", note: "",
+        list: ui.VList.from(16, 8, hs, hd, 600.0, 200.0), load_ms: 0, error: "", note: "", arrays: Vec.new(),
     }
 }
 
@@ -239,6 +240,7 @@ pub struct TableJob {
     lim: u64,
     ov_delim: u8,
     ov_enc: u8,
+    ov_key: str,
     src: Vec<u8>,
     dst: Vec<u8>,
     cpos: u64,
@@ -254,7 +256,7 @@ pub const TB_SCAN: u64 = 4194304
 
 pub fn table_idle() -> TableJob {
     let e = Entry { path: "", name: "", size: 0, kind: 0 }
-    TableJob { entry: e, buf: std.bytes.Bytes.new(), t: Table.empty(), starts: Vec.new(), off: 0, scan: 0, inq: false, phase: 3, chunk: TB_CHUNK, lim: TB_SCAN, ov_delim: 0u8, ov_enc: 0u8, src: Vec.new(), dst: Vec.new(), cpos: 0, cmode: 0u8, jl: jl_new(), done: true, failed: false, t0: 0 }
+    TableJob { entry: e, buf: std.bytes.Bytes.new(), t: Table.empty(), starts: Vec.new(), off: 0, scan: 0, inq: false, phase: 3, chunk: TB_CHUNK, lim: TB_SCAN, ov_delim: 0u8, ov_enc: 0u8, ov_key: "", src: Vec.new(), dst: Vec.new(), cpos: 0, cmode: 0u8, jl: jl_new(), done: true, failed: false, t0: 0 }
 }
 
 /// Start a load with explicit slice sizes (tests use tiny ones to cross many slice borders).
@@ -277,10 +279,14 @@ pub fn table_begin(e: Entry) -> TableJob needs { std.sys.Clock } { table_begin_w
 
 /// Start a load with a chosen delimiter (0 = detect, else the byte) and encoding
 /// (0 = detect, 1 UTF-8, 2 Latin-1, 3 UTF-16 little-endian, 4 UTF-16 big-endian).
-pub fn table_begin_over(e: Entry, delim: u8, enc: u8) -> TableJob needs { std.sys.Clock } {
+pub fn table_begin_over(e: Entry, delim: u8, enc: u8) -> TableJob needs { std.sys.Clock } { table_begin_key(e, delim, enc, "") }
+
+// Same, with the name of the JSON array member the rows come from (empty: decide by itself).
+pub fn table_begin_key(e: Entry, delim: u8, enc: u8, key: str) -> TableJob needs { std.sys.Clock } {
     let j = table_begin(e)
     j.ov_delim = delim
     j.ov_enc = enc
+    j.ov_key = key.clone()
     j
 }
 
@@ -348,7 +354,10 @@ priv fn tb_convert(mut j: TableJob) {
     let data = std.bytes.Bytes.into_vec(move j.buf)
     j.buf = std.bytes.Bytes.new()
     let mode: u8 = 0u8
-    if j.entry.kind == K_JSON { mode = 1u8 }
+    if j.entry.kind == K_JSON {
+        mode = 1u8
+        j.t.arrays = jl_arrays(data.view_of())
+    }
     let tabular = j.entry.kind == K_CSV || j.entry.kind == K_TSV
     if tabular {
         let enc = j.ov_enc
@@ -374,7 +383,7 @@ priv fn tb_convert(mut j: TableJob) {
     j.dst = Vec.new()
     j.cpos = 0
     j.cmode = mode
-    j.jl = jl_new()
+    j.jl = jl_with_key(j.ov_key.clone())
     j.phase = 5
 }
 
@@ -398,6 +407,9 @@ priv fn tb_conv(mut j: TableJob) {
         fin = j.cpos + 2 > n
     }
     if fin {
+        if j.cmode == 1u8 && j.jl.sib.len() > 0 {
+            j.t.note = "Rows from \"${j.ov_key}\"; the other plain values of the file are added to each row."
+        }
         j.t.data = j.dst
         j.dst = Vec.new()
         j.src = Vec.new()

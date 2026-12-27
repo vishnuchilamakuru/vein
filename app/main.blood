@@ -4,7 +4,7 @@ namespace vein
 // selected one in a virtual grid with a column header. Light theme. Usage: vein [file-or-folder]
 
 @derive(Eq, Show)
-pub enum Msg { SetDelim { d: u8 }, SetEnc { e: u8 }, TableStep { gen: u64 }, SelField { ix: u64 }, SetFval { text: str }, FieldSql { mode: u8 }, ShowFields, ShowRows, SetFq { text: str }, ToggleType { bit: u8 }, SetPct { pct: u64 }, Open { ix: u64 }, Wheel { dy: f32 }, Page { dir: i64 }, Home, End, Quit, SetSql { text: str }, Run, Browse, IndexStep { gen: u64 }, LoadStep { gen: u64 }, CancelJob, ToggleTheme, OpenMenu, CloseMenu, SetMq { text: str }, MenuMove { d: i64 }, MenuRun, MenuPick { ix: u64 }, ColDrag { res: bool, c: u64, kind: u8, dx: f32 }, Step { dir: i64 }, FitCol { res: bool, c: u64 }, QueryPoll { gen: u64 }, FitAll, ToggleFollow, ThemePoll, ShowSettings, HideSettings, ResetWidths, PickField { ix: u64 }, OpenPath { path: str } }
+pub enum Msg { SetKey { key: str }, SetDelim { d: u8 }, SetEnc { e: u8 }, TableStep { gen: u64 }, SelField { ix: u64 }, SetFval { text: str }, FieldSql { mode: u8 }, ShowFields, ShowRows, SetFq { text: str }, ToggleType { bit: u8 }, SetPct { pct: u64 }, Open { ix: u64 }, Wheel { dy: f32 }, Page { dir: i64 }, Home, End, Quit, SetSql { text: str }, Run, Browse, IndexStep { gen: u64 }, LoadStep { gen: u64 }, CancelJob, ToggleTheme, OpenMenu, CloseMenu, SetMq { text: str }, MenuMove { d: i64 }, MenuRun, MenuPick { ix: u64 }, ColDrag { res: bool, c: u64, kind: u8, dx: f32 }, Step { dir: i64 }, FitCol { res: bool, c: u64 }, QueryPoll { gen: u64 }, FitAll, ToggleFollow, ThemePoll, ShowSettings, HideSettings, ResetWidths, PickField { ix: u64 }, OpenPath { path: str } }
 
 pub struct App {
     root: str,
@@ -30,6 +30,7 @@ pub struct App {
     tjob: TableJob,
     ov_delim: u8,
     ov_enc: u8,
+    ov_key: str,
     ton: bool,
     tsched: bool,
     gen: u64,
@@ -106,13 +107,14 @@ priv fn start_run(mut s: App, mut cmds: ui.Cmds<Msg>) needs { std.sys.Fs, std.sy
 // Files up to this size load in one go; bigger ones load in slices so the window stays alive.
 const SYNC_LOAD: u64 = 8388608
 
-priv fn open_entry(mut s: App, ix: u64) needs { std.sys.Fs, std.sys.Process, std.sys.Clock } { open_with(mut s, ix, 0u8, 0u8) }
+priv fn open_entry(mut s: App, ix: u64) needs { std.sys.Fs, std.sys.Process, std.sys.Clock } { open_with(mut s, ix, 0u8, 0u8, "") }
 
 // Open a file with a chosen CSV delimiter and encoding (0 = detect each).
-priv fn open_with(mut s: App, ix: u64, delim: u8, enc: u8) needs { std.sys.Fs, std.sys.Process, std.sys.Clock } {
+priv fn open_with(mut s: App, ix: u64, delim: u8, enc: u8, key: str) needs { std.sys.Fs, std.sys.Process, std.sys.Clock } {
     if ix >= s.entries.len() { return }
     s.ov_delim = delim
     s.ov_enc = enc
+    s.ov_key = key.clone()
     stop_query(mut s)
     s.sel = ix
     s.db_for = 0
@@ -130,7 +132,7 @@ priv fn open_with(mut s: App, ix: u64, delim: u8, enc: u8) needs { std.sys.Fs, s
     s.tsched = false
     s.table = Table.empty()
     s.has_table = false
-    s.tjob = table_begin_over(s.entries[ix].clone(), delim, enc)
+    s.tjob = table_begin_key(s.entries[ix].clone(), delim, enc, key)
     s.ton = true
     if s.entries[ix].size <= SYNC_LOAD || s.tjob.done {
         while !s.tjob.done { table_step(mut s.tjob) }
@@ -160,6 +162,10 @@ priv fn menu_items(s: App) -> Vec<PalItem> {
     if json && s.fix_for == s.sel + 1 {
         let fl = pal_fields(s.fix.fields.clone(), s.menu_q.clone())
         for i in 0..fl.len() { items.push(fl[i].clone()) }
+    }
+    if json && s.entries[s.sel].kind == K_JSON && s.table.arrays.len() > 1 {
+        let jv = pal_array_items(s.table.arrays.clone())
+        for i in 0..jv.len() { items.push(jv[i].clone()) }
     }
     if s.entries.len() > 0 && is_csv(s.entries[s.sel].kind) {
         let cv = pal_csv_items()
@@ -565,7 +571,7 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Cloc
     let cfg_path = settings_path()
     let cfg = settings_load(cfg_path.clone())
     let start_dark = if cfg.follow { os_dark() ?? cfg.dark } else { cfg.dark }
-    let app = App { root, entries, sel: 0, table: Table.empty(), has_table: false, sql: "", db_for: 0, res: Res.empty(), show_res: false, cache: my_cache.clone(), view: 0, fix: FieldIndex.empty(), fix_for: 0, fq: "", fmask: 0, fpct: 0, fsel: "", fval: "", ijob: index_idle(), ion: false, tjob: table_idle(), ov_delim: 0u8, ov_enc: 0u8, ton: false, tsched: false, gen: 0, ljob: load_idle(), lon: false, qon: false, qpid: 0, qout: "${my_cache}.q.out", dark: start_dark, cfg: cfg.clone(), cfg_path, menu_on: false, menu_q: "", menu_sel: 0, rs_base: 0.0, settings_on: false, tpoll: false }
+    let app = App { root, entries, sel: 0, table: Table.empty(), has_table: false, sql: "", db_for: 0, res: Res.empty(), show_res: false, cache: my_cache.clone(), view: 0, fix: FieldIndex.empty(), fix_for: 0, fq: "", fmask: 0, fpct: 0, fsel: "", fval: "", ijob: index_idle(), ion: false, tjob: table_idle(), ov_delim: 0u8, ov_enc: 0u8, ov_key: "", ton: false, tsched: false, gen: 0, ljob: load_idle(), lon: false, qon: false, qpid: 0, qout: "${my_cache}.q.out", dark: start_dark, cfg: cfg.clone(), cfg_path, menu_on: false, menu_q: "", menu_sel: 0, rs_base: 0.0, settings_on: false, tpoll: false }
     if app.entries.len() > 0 { open_entry(mut app, 0) }
     let cache_path = app.cache.clone()
     let code = provide { ui.WindowHost } {
@@ -612,7 +618,7 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Cloc
                     s.view = 1
                     if s.fix_for != s.sel + 1 && !s.ion {
                         s.gen = s.gen + 1
-                        s.ijob = index_begin(s.entries[s.sel])
+                        s.ijob = index_begin_key(s.entries[s.sel].clone(), s.ov_key.clone())
                         s.ion = true
                         cmds.after(std.time.Duration { ns: 1000000 }, Msg.IndexStep { gen: s.gen })
                     }
@@ -629,8 +635,9 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Cloc
                         }
                     }
                 },
-                Msg.SetDelim { d } => { if is_csv(s.entries[s.sel].kind) { open_with(mut s, s.sel, d, s.ov_enc) } },
-                Msg.SetEnc { e } => { if is_csv(s.entries[s.sel].kind) { open_with(mut s, s.sel, s.ov_delim, e) } },
+                Msg.SetKey { key } => { if s.entries.len() > 0 && s.entries[s.sel].kind == K_JSON { open_with(mut s, s.sel, 0u8, 0u8, key) } },
+                Msg.SetDelim { d } => { if is_csv(s.entries[s.sel].kind) { open_with(mut s, s.sel, d, s.ov_enc, "") } },
+                Msg.SetEnc { e } => { if is_csv(s.entries[s.sel].kind) { open_with(mut s, s.sel, s.ov_delim, e, "") } },
                 Msg.TableStep { gen } => {
                     if s.ton && gen == s.gen {
                         s.tsched = false

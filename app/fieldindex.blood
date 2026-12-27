@@ -231,9 +231,12 @@ pub fn index_idle() -> IndexJob {
 }
 
 // Start an index job. A .json file is converted and indexed in this one call.
-pub fn index_begin(e: Entry) -> IndexJob needs { std.sys.Fs, std.sys.Clock } {
+pub fn index_begin(e: Entry) -> IndexJob needs { std.sys.Fs, std.sys.Clock } { index_begin_key(e, "") }
+
+// Same, indexing the rows of the JSON array member `key` (empty: decide by itself).
+pub fn index_begin_key(e: Entry, key: str) -> IndexJob needs { std.sys.Fs, std.sys.Clock } {
     let cx = Ctx { path: Vec.new(), ids: Map.new(), stats: Vec.new(), rec: 0 }
-    let j = IndexJob { entry: e.clone(), cx, off: 0, want: CHUNK, raw: Vec.new(), jl: jl_new(), jlim: CHUNK, done: false, failed: false, t0: std.perf.now_ns() }
+    let j = IndexJob { entry: e.clone(), cx, off: 0, want: CHUNK, raw: Vec.new(), jl: jl_with_key(key), jlim: CHUNK, done: false, failed: false, t0: std.perf.now_ns() }
     if e.kind == K_JSON {
         if e.size > MAX_BYTES { j.failed = true; j.done = true }
         else {

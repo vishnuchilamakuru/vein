@@ -141,3 +141,14 @@ pub fn pal_filter(items: Vec<PalItem>, q: str) -> Vec<u64> {
     for k in 0..g2.len() { g0.push(g2[k]) }
     g0
 }
+
+// "JSON rows from: <name>" for each array of objects in the open .json file, and one to go back
+// to the automatic choice.
+pub fn pal_array_items(names: Vec<str>) -> Vec<PalItem> {
+    let out: Vec<PalItem> = Vec.new()
+    out.push(PalItem { label: "JSON rows from: automatic", msg: Msg.SetKey { key: "" } })
+    for i in 0..names.len() {
+        out.push(PalItem { label: "JSON rows from: ${names[i]}", msg: Msg.SetKey { key: names[i].clone() } })
+    }
+    out
+}

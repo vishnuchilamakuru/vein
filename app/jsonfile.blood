@@ -113,9 +113,85 @@ priv fn junwrap_at(d: [u8], at: u64) -> u64 {
 pub struct JlState {
     mode: u8,
     pos: u64,
+    key: str,
+    sib: Vec<u8>,
 }
 
-pub fn jl_new() -> JlState { JlState { mode: 0u8, pos: 0 } }
+pub fn jl_new() -> JlState { JlState { mode: 0u8, pos: 0, key: "", sib: Vec.new() } }
+
+// Like `jl_new`, but the rows come from the array member named `key` (empty: decide by itself),
+// and the other scalar members of the wrapper object are added to every row.
+pub fn jl_with_key(key: str) -> JlState { JlState { mode: 0u8, pos: 0, key: key.clone(), sib: Vec.new() } }
+
+// The names of the members of a top-level object whose value is an array of objects.
+pub fn jl_arrays(d: [u8]) -> Vec<str> {
+    let out: Vec<str> = Vec.new()
+    let i = jskip(d, 0)
+    if i >= d.len() || d[i] != 123 { return out }
+    i = jskip(d, i + 1)
+    while i < d.len() {
+        if d[i] == 125 { break }
+        if d[i] == 44 { i = jskip(d, i + 1); continue }
+        if d[i] != 34 { break }
+        let ke = jvalue_end(d, i)
+        let ks = i + 1
+        let kend = if ke > ks { ke - 1 } else { ks }
+        i = jskip(d, ke)
+        if i >= d.len() || d[i] != 58 { break }
+        i = jskip(d, i + 1)
+        if i >= d.len() { break }
+        let ve = jvalue_end(d, i)
+        if d[i] == 91 {
+            let f = jskip(d, i + 1)
+            if f < d.len() && d[f] == 123 { out.push(std.text.from_utf8_lossy(d[ks..kend])) }
+        }
+        i = jskip(d, ve)
+    }
+    out
+}
+
+// Find the array member called `key` in the object at `at`; collect the scalar members as
+// `"k":v` pairs into `sib`. Returns the array's start, or d.len() when there is no such member.
+priv fn jpick_at(d: [u8], at: u64, key: str, mut sib: Vec<u8>) -> u64 {
+    let arr_at: u64 = d.len()
+    let i = jskip(d, at + 1)
+    while i < d.len() {
+        if d[i] == 125 { break }
+        if d[i] == 44 { i = jskip(d, i + 1); continue }
+        if d[i] != 34 { return d.len() }
+        let ke = jvalue_end(d, i)
+        let ks = i + 1
+        let kend = if ke > ks { ke - 1 } else { ks }
+        let kstart = i
+        i = jskip(d, ke)
+        if i >= d.len() || d[i] != 58 { return d.len() }
+        i = jskip(d, i + 1)
+        if i >= d.len() { return d.len() }
+        let ve = jvalue_end(d, i)
+        if d[i] == 91 {
+            let same = kend - ks == key.len()
+            if same { for q in 0..key.len() { if d[ks + q] != key.byte(q) { same = false } } }
+            if same { arr_at = i }
+        } else if d[i] != 123 {
+            if sib.len() > 0 { sib.push(44u8) }
+            for q in kstart..ke { sib.push(d[q]) }
+            sib.push(58u8)
+            for q in i..ve { sib.push(d[q]) }
+        }
+        i = jskip(d, ve)
+    }
+    arr_at
+}
+
+// One row: an object gets the sibling members in front of its own, anything else is written as is.
+priv fn jpush_row(mut out: Vec<u8>, d: [u8], s: u64, e: u64, sib: [u8]) {
+    if sib.len() == 0 || d[s] != 123 { jpush_flat(mut out, d, s, e); return }
+    out.push(123u8)
+    for q in 0..sib.len() { out.push(sib[q]) }
+    let f = jskip(d, s + 1)
+    if f < e && d[f] != 125 { out.push(44u8) }
+    jpush_flat(mut out, d, s + 1, e)
+}
 
 // Convert about `lim` more bytes of `d` into lines appended to `out`. Call until `st.mode == 3`.
 pub fn jl_step(d: [u8], mut st: JlState, mut out: Vec<u8>, lim: u64) {
@@ -124,8 +200,8 @@ pub fn jl_step(d: [u8], mut st: JlState, mut out: Vec<u8>, lim: u64) {
         let i = jskip(d, 0)
         if i >= d.len() { st.mode = 3u8; return }
         if d[i] == 123 {
-            let w = junwrap_at(d, i)
-            if w < d.len() { i = w }
+            let w = if st.key.len() > 0 { jpick_at(d, i, st.key.clone(), mut st.sib) } else { junwrap_at(d, i) }
+            if w < d.len() { i = w } else { st.sib = Vec.new() }
         }
         if d[i] == 91 { st.mode = 1u8; st.pos = jskip(d, i + 1) } else { st.mode = 2u8; st.pos = i }
     }
@@ -141,7 +217,7 @@ pub fn jl_step(d: [u8], mut st: JlState, mut out: Vec<u8>, lim: u64) {
         if d[i] == 93 { st.mode = 3u8; st.pos = i; return }
         if d[i] == 44 { i = jskip(d, i + 1); continue }
         let e = jvalue_end(d, i)
-        jpush_flat(mut out, d, i, e)
+        jpush_row(mut out, d, i, e, st.sib.view_of())
         i = jskip(d, e)
     }
     st.pos = i
