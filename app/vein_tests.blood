@@ -39,7 +39,7 @@ test "one frame of the UI builds with a table" {
     let root = provide { std.sys.Host } { make_demo() }
     let es = provide { std.sys.Host } { scan(root) }
     let t = provide { std.sys.Host } { load_table(es[0]) }
-    let app = App { root, entries: es, sel: 0, table: t, has_table: true, sql: "", db_for: 0, res: Res.empty(), show_res: false, cache: "/tmp/vein-test-cache-ui.db" }
+    let app = App { root, entries: es, sel: 0, table: t, has_table: true, sql: "", db_for: 0, res: Res.empty(), show_res: false, cache: "/tmp/vein-test-cache-ui.db", view: 0, fix: FieldIndex.empty(), fix_for: 0, fq: "", fmask: 0, fpct: 0 }
     let w = ui.Scene.open<Msg>(64, 1100.0, 700.0)
     let sh = ui.FakeShell {}
     let _ = w.step_with(app, mut sh, ui.OutlineText {}, draw)
@@ -98,7 +98,7 @@ test "run_sql fills the result grid and reports a SQL error" {
     let root = provide { std.sys.Host } { make_demo() }
     let es = provide { std.sys.Host } { scan(root) }
     let t = provide { std.sys.Host } { load_table(es[0]) }
-    let app = App { root, entries: es, sel: 0, table: t, has_table: true, sql: "SELECT name, SUM(qty) AS q FROM data GROUP BY name ORDER BY q DESC", db_for: 0, res: Res.empty(), show_res: false, cache: "/tmp/vein-test-cache-ui.db" }
+    let app = App { root, entries: es, sel: 0, table: t, has_table: true, sql: "SELECT name, SUM(qty) AS q FROM data GROUP BY name ORDER BY q DESC", db_for: 0, res: Res.empty(), show_res: false, cache: "/tmp/vein-test-cache-ui.db", view: 0, fix: FieldIndex.empty(), fix_for: 0, fq: "", fmask: 0, fpct: 0 }
     provide { std.sys.Host } { run_sql(mut app) }
     assert app.show_res
     assert app.res.error.len() == 0
@@ -135,4 +135,16 @@ test "field index finds paths, types and presence" {
     assert filter_fields(ix, "u*.age", 0u8, 0).len() == 1
     assert filter_fields(ix, "", type_bit("float"), 0).len() == 0
     assert filter_fields(ix, "", 0u8, 60).len() == 4
+}
+
+test "fields view draws one frame" {
+    let _ = provide { std.sys.Host } { try { std.sys.Fs.create_dir("/tmp/vein-test-fields-ui")? } catch { std.sys.IoError { .. } => () } }
+    let _ = provide { std.sys.Host } { try { std.sys.write_text("/tmp/vein-test-fields-ui/f.jsonl", "{\"id\":1,\"user\":{\"email\":\"a@x.io\"}}\n{\"id\":2}\n")? } catch { std.sys.IoError { .. } => () } }
+    let es = provide { std.sys.Host } { scan("/tmp/vein-test-fields-ui") }
+    let t = provide { std.sys.Host } { load_table(es[0]) }
+    let ix = provide { std.sys.Host } { build_index(es[0]) }
+    let app = App { root: "/tmp/vein-test-fields-ui", entries: es, sel: 0, table: t, has_table: true, sql: "", db_for: 0, res: Res.empty(), show_res: false, cache: "/tmp/vein-test-cache-f.db", view: 1, fix: ix, fix_for: 1, fq: "user", fmask: 0, fpct: 0 }
+    let w = ui.Scene.open<Msg>(64, 1100.0, 700.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(app, mut sh, ui.OutlineText {}, draw)
 }
