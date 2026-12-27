@@ -4,7 +4,7 @@ namespace vein
 // selected one in a virtual grid with a column header. Light theme. Usage: vein [file-or-folder]
 
 @derive(Eq, Show)
-pub enum Msg { SelField { ix: u64 }, SetFval { text: str }, FieldSql { mode: u8 }, ShowFields, ShowRows, SetFq { text: str }, ToggleType { bit: u8 }, SetPct { pct: u64 }, Open { ix: u64 }, Wheel { dy: f32 }, Page { dir: i64 }, Home, End, Quit, SetSql { text: str }, Run, Browse, IndexStep { gen: u64 }, LoadStep { gen: u64 }, CancelJob, ToggleTheme, OpenMenu, CloseMenu, SetMq { text: str }, MenuMove { d: i64 }, MenuRun, MenuPick { ix: u64 }, ColDrag { res: bool, c: u64, kind: u8, dx: f32 } }
+pub enum Msg { SelField { ix: u64 }, SetFval { text: str }, FieldSql { mode: u8 }, ShowFields, ShowRows, SetFq { text: str }, ToggleType { bit: u8 }, SetPct { pct: u64 }, Open { ix: u64 }, Wheel { dy: f32 }, Page { dir: i64 }, Home, End, Quit, SetSql { text: str }, Run, Browse, IndexStep { gen: u64 }, LoadStep { gen: u64 }, CancelJob, ToggleTheme, OpenMenu, CloseMenu, SetMq { text: str }, MenuMove { d: i64 }, MenuRun, MenuPick { ix: u64 }, ColDrag { res: bool, c: u64, kind: u8, dx: f32 }, Step { dir: i64 } }
 
 pub struct App {
     root: str,
@@ -193,6 +193,23 @@ priv fn draw_head(mut v: ui.View<Msg>, names: Vec<str>, widths: Vec<f32>, is_res
     }
 }
 
+// Keyboard scrolling acts on whatever grid is showing (results, else the table); not on the Fields view.
+pub fn scroll_active(mut s: App, dy: f32) {
+    if s.view != 0 { return }
+    if s.show_res { let _ = s.res.list.scroll_by(dy) }
+    else if s.has_table { let _ = s.table.list.scroll_by(dy) }
+}
+
+pub fn jump_active(mut s: App, to_end: bool) {
+    if s.view != 0 { return }
+    if s.show_res {
+        let rows = if s.res.nrows > MAX_RESULT_ROWS { MAX_RESULT_ROWS } else { s.res.nrows }
+        let _ = s.res.list.scroll_to(if to_end { ui.engine.units(ROW_H * rows.to_f32()) } else { 0 })
+    } else if s.has_table {
+        let _ = s.table.list.scroll_to(if to_end { ui.engine.units(ROW_H * s.table.rows().to_f32()) } else { 0 })
+    }
+}
+
 // Column resize: kind 0 remembers the starting width, later events set base + drag distance.
 pub fn apply_drag(mut s: App, res: bool, c: u64, kind: u8, dx: f32) {
     if kind == 0 { s.rs_base = if res { s.res.widths[c] } else { s.table.widths[c] }; return }
@@ -254,6 +271,14 @@ priv fn draw(s: App, mut v: ui.View<Msg>) {
     v.row("root", ui.Box { h: .Fill, gap: 0.0, style: st_root }) { mut v =>
         v.key(ui.KeyIn.Escape, ui.Mods {}, Msg.Quit)
         v.key(ui.KeyIn.Char { ch: 107u32 }, ui.Mods { cmd: true }, Msg.OpenMenu)
+        v.key(ui.KeyIn.PageDown, ui.Mods {}, Msg.Page { dir: 1 })
+        v.key(ui.KeyIn.PageUp, ui.Mods {}, Msg.Page { dir: -1 })
+        v.key(ui.KeyIn.Down, ui.Mods {}, Msg.Step { dir: 1 })
+        v.key(ui.KeyIn.Up, ui.Mods {}, Msg.Step { dir: -1 })
+        v.key(ui.KeyIn.Home, ui.Mods {}, Msg.Home)
+        v.key(ui.KeyIn.End, ui.Mods {}, Msg.End)
+        v.key(ui.KeyIn.Up, ui.Mods { cmd: true }, Msg.Home)
+        v.key(ui.KeyIn.Down, ui.Mods { cmd: true }, Msg.End)
         v.col("side", ui.Box { w: .Fixed(280.0), h: .Fill, gap: 6.0, style: st_side }) { mut v =>
             v.text("brand", "Vein", st_title)
             v.text("root", s.root, st_muted)
@@ -439,9 +464,10 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Cloc
                 Msg.SetFq { text } => { s.fq = text },
                 Msg.ToggleType { bit } => { s.fmask = s.fmask ^ bit },
                 Msg.SetPct { pct } => { s.fpct = pct },
-                Msg.Page { dir } => { if s.has_table { let _ = s.table.list.scroll_by(dir.to_f32() * 600.0) } },
-                Msg.Home => { if s.has_table { let _ = s.table.list.scroll_to(0) } },
-                Msg.End => { if s.has_table { let _ = s.table.list.scroll_to(ui.engine.units(ROW_H * s.table.rows().to_f32())) } },
+                Msg.Page { dir } => { scroll_active(mut s, dir.to_f32() * ROW_H * 20.0) },
+                Msg.Step { dir } => { scroll_active(mut s, dir.to_f32() * ROW_H * 3.0) },
+                Msg.Home => { jump_active(mut s, false) },
+                Msg.End => { jump_active(mut s, true) },
                 Msg.Quit => { cmds.quit() },
             }
         })

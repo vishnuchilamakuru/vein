@@ -344,3 +344,31 @@ test "dragging a column grip changes its width within limits" {
     let sh = ui.FakeShell {}
     let _ = w.step_with(app, mut sh, ui.OutlineText {}, draw)
 }
+
+test "keyboard paging scrolls the table and the result list" {
+    let root = "/tmp/vein-test-keys"
+    let _ = provide { std.sys.Host } { try { std.sys.Fs.create_dir(root)? } catch { std.sys.IoError { .. } => () } }
+    let body = "n,v\n"
+    let i: u64 = 0
+    while i < 300 { body = "${body}${i},x\n"; i = i + 1 }
+    let _ = provide { std.sys.Host } { try { std.sys.write_text("${root}/big.csv", body)? } catch { std.sys.IoError { .. } => () } }
+    let es = provide { std.sys.Host } { scan(root) }
+    let t = provide { std.sys.Host } { load_table(es[0]) }
+    let app = App { root, entries: es, sel: 0, table: t, has_table: true, sql: "", db_for: 0, res: Res.empty(), show_res: false, cache: "/tmp/vein-test-cache-keys.db", view: 0, fix: FieldIndex.empty(), fix_for: 0, fq: "", fmask: 0, fpct: 0, fsel: "", fval: "", ijob: index_idle(), ion: false, gen: 0, ljob: load_idle(), lon: false, dark: false, menu_on: false, menu_q: "", menu_sel: 0, rs_base: 0.0 }
+    let top: u64 = 0
+    let w = ui.Scene.open<Msg>(64, 1100.0, 700.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(app, mut sh, ui.OutlineText {}, draw)
+    assert app.table.list.shown().first == top
+    scroll_active(mut app, 100.0 * ROW_H)
+    assert app.table.list.shown().first >= 50
+    jump_active(mut app, true)
+    let end_first = app.table.list.shown().first
+    jump_active(mut app, false)
+    assert app.table.list.shown().first == top
+    assert end_first > 200
+    // Fields view ignores paging keys.
+    app.view = 1
+    scroll_active(mut app, 100.0 * ROW_H)
+    assert app.table.list.shown().first == top
+}
