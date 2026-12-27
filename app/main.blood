@@ -548,10 +548,12 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Cloc
     }
     let root = std.sys.Env.arg(0) ?? "."
     let entries = scan(root)
+    qj_sweep_stale(CACHE_DIR)
+    let my_cache = cache_path_for(CACHE_DIR, std.sys.Process.pid().to_u64())
     let cfg_path = settings_path()
     let cfg = settings_load(cfg_path.clone())
     let start_dark = if cfg.follow { os_dark() ?? cfg.dark } else { cfg.dark }
-    let app = App { root, entries, sel: 0, table: Table.empty(), has_table: false, sql: "", db_for: 0, res: Res.empty(), show_res: false, cache: CACHE_PATH, view: 0, fix: FieldIndex.empty(), fix_for: 0, fq: "", fmask: 0, fpct: 0, fsel: "", fval: "", ijob: index_idle(), ion: false, tjob: table_idle(), ton: false, tsched: false, gen: 0, ljob: load_idle(), lon: false, qon: false, qpid: 0, qout: "${CACHE_PATH}.q.out", dark: start_dark, cfg: cfg.clone(), cfg_path, menu_on: false, menu_q: "", menu_sel: 0, rs_base: 0.0, settings_on: false, tpoll: false }
+    let app = App { root, entries, sel: 0, table: Table.empty(), has_table: false, sql: "", db_for: 0, res: Res.empty(), show_res: false, cache: my_cache.clone(), view: 0, fix: FieldIndex.empty(), fix_for: 0, fq: "", fmask: 0, fpct: 0, fsel: "", fval: "", ijob: index_idle(), ion: false, tjob: table_idle(), ton: false, tsched: false, gen: 0, ljob: load_idle(), lon: false, qon: false, qpid: 0, qout: "${my_cache}.q.out", dark: start_dark, cfg: cfg.clone(), cfg_path, menu_on: false, menu_q: "", menu_sel: 0, rs_base: 0.0, settings_on: false, tpoll: false }
     if app.entries.len() > 0 { open_entry(mut app, 0) }
     let cache_path = app.cache.clone()
     let code = provide { ui.WindowHost } {

@@ -793,3 +793,26 @@ test "loading in tiny slices gives the same table as loading in one go" {
     let tg = table_finish(mut jg)
     assert tg.error.len() > 0
 }
+
+priv fn sw_has(p: str) -> bool needs { std.sys.Fs } { std.sys.Fs.exists(p) ?? false }
+
+test "stale cache sweep removes files of dead windows only" {
+    let dir = "/tmp/vein-test-sweep"
+    let _ = provide { std.sys.Host } { try { std.sys.Fs.create_dir(dir)? } catch { std.sys.IoError { .. } => () } }
+    let me = provide { std.sys.Host } { std.sys.Process.pid().to_u64() }
+    let dead = cache_path_for(dir, 999999)
+    let live = cache_path_for(dir, me)
+    let other = "${dir}/notes.txt"
+    provide { std.sys.Host } {
+        for f in [dead.clone(), "${dead}-journal", "${dead}.q.out", "${dead}.q.out.sql", live.clone(), "${live}.q.out", other.clone()] {
+            let _ = try { std.sys.write_text(f, "x")? } catch { _ => () }
+        }
+        qj_sweep_stale(dir)
+    }
+    let gone = provide { std.sys.Host } { !sw_has(dead.clone()) && !sw_has("${dead}-journal") && !sw_has("${dead}.q.out") && !sw_has("${dead}.q.out.sql") }
+    let kept = provide { std.sys.Host } { sw_has(live.clone()) && sw_has("${live}.q.out") && sw_has(other.clone()) }
+    assert gone
+    assert kept
+    assert cache_path_for("/tmp", 42) == "/tmp/vein-cache-42.db"
+    provide { std.sys.Host } { qj_cache_clean(live.clone()); let _ = try { std.sys.Fs.remove(other.clone())? } catch { _ => () } }
+}

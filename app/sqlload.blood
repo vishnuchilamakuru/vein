@@ -176,7 +176,11 @@ pub fn load_step(t: Table, path: str, mut j: LoadJob) needs { std.sys.Fs } {
 }
 
 // Where the loaded table lives. One scratch file in the OS temp folder; each load replaces it.
-pub const CACHE_PATH: str = "/tmp/vein-cache.db"
+pub const CACHE_DIR: str = "/tmp"
+
+// Each running Vein gets its own cache file, named after its process id, so one window can
+// never delete or overwrite another's, and a file left by a crash can be told from a live one.
+pub fn cache_path_for(dir: str, pid: u64) -> str { "${dir}/vein-cache-${pid}.db" }
 
 // Load the whole table into the cache file in one go. True on success.
 pub fn build_db(t: Table, path: str) -> bool needs { std.sys.Fs } {

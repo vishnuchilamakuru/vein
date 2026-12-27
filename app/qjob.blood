@@ -197,3 +197,11 @@ pub fn qj_cache_clean(cache: str) needs { std.sys.Fs } {
     let _ = try { std.sys.Fs.remove("${cache}-shm")? } catch { _ => () }
     qj_clean("${cache}.q.out")
 }
+
+// Remove cache files (database, side files, query job files) left behind by Vein windows
+// that no longer run: every `vein-cache-<pid>*` in `dir` whose process id is gone.
+pub fn qj_sweep_stale(dir: str) needs { std.sys.Process, std.sys.Env } {
+    if dir.contains("'") { return }
+    let script = "for f in '${dir}'/vein-cache-*; do p=$$(basename \"$$f\" | sed -e 's/^vein-cache-//' -e 's/[^0-9].*//'); if [ -n \"$$p\" ] && ! kill -0 \"$$p\" 2>/dev/null; then rm -f \"$$f\"; fi; done; true"
+    let _ = try { std.sys.Process.run(std.sys.shell_command(script))? } catch { _ => return }
+}
