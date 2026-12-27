@@ -566,3 +566,21 @@ test "settings page: reset clears saved widths, file and open table; palette ite
     let hit = pal_filter(items.clone(), "settings")
     assert hit.len() == 1 && items[hit[0]].msg == Msg.ShowSettings
 }
+
+test "cache cleanup: removes the cache, side files and query job files" {
+    let base = "/tmp/vein-test-cleanup.db"
+    let names = ["", "-journal", "-wal", "-shm", ".q.out", ".q.out.sql", ".q.out.tmp"]
+    provide { std.sys.Host } {
+        for n in names {
+            let _ = try { std.sys.write_text("${base}${n}", "x")? } catch { std.sys.IoError { .. } => () }
+        }
+        qj_cache_clean(base)
+        for n in names {
+            let p = "${base}${n}"
+            let e = try { std.sys.Fs.exists(p)? } catch { _ => true }
+            assert !e
+        }
+        // cleaning when nothing exists is harmless
+        qj_cache_clean(base)
+    }
+}

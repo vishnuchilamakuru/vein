@@ -188,3 +188,12 @@ pub fn qj_kill(pid: u64) needs { std.sys.Process } {
     if pid == 0 { return }
     let _ = try { std.sys.Process.kill(pid, 9)? } catch { _ => () }
 }
+
+// Delete the scratch cache database, its SQLite side files and the query job files.
+pub fn qj_cache_clean(cache: str) needs { std.sys.Fs } {
+    let _ = try { std.sys.Fs.remove(cache)? } catch { _ => () }
+    let _ = try { std.sys.Fs.remove("${cache}-journal")? } catch { _ => () }
+    let _ = try { std.sys.Fs.remove("${cache}-wal")? } catch { _ => () }
+    let _ = try { std.sys.Fs.remove("${cache}-shm")? } catch { _ => () }
+    qj_clean("${cache}.q.out")
+}

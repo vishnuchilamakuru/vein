@@ -491,7 +491,8 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Cloc
     let cfg = settings_load(cfg_path.clone())
     let app = App { root, entries, sel: 0, table: Table.empty(), has_table: false, sql: "", db_for: 0, res: Res.empty(), show_res: false, cache: CACHE_PATH, view: 0, fix: FieldIndex.empty(), fix_for: 0, fq: "", fmask: 0, fpct: 0, fsel: "", fval: "", ijob: index_idle(), ion: false, gen: 0, ljob: load_idle(), lon: false, qon: false, qpid: 0, qout: "${CACHE_PATH}.q.out", dark: cfg.dark, cfg: cfg.clone(), cfg_path, menu_on: false, menu_q: "", menu_sel: 0, rs_base: 0.0, settings_on: false }
     if app.entries.len() > 0 { open_entry(mut app, 0) }
-    provide { ui.WindowHost } {
+    let cache_path = app.cache.clone()
+    let code = provide { ui.WindowHost } {
         ui.app.run("Vein", 1100.0, 700.0, app, draw, |mut s, move msg, mut cmds| {
             match move msg {
                 Msg.Open { ix } => { open_entry(mut s, ix) },
@@ -607,8 +608,10 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Cloc
                         }
                     }
                 },
-                Msg.Quit => { stop_query(mut s); cmds.quit() },
+                Msg.Quit => { stop_query(mut s); qj_cache_clean(s.cache.clone()); cmds.quit() },
             }
         })
     }
+    qj_cache_clean(cache_path)
+    code
 }
