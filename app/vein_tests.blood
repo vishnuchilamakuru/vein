@@ -39,7 +39,7 @@ test "one frame of the UI builds with a table" {
     let root = provide { std.sys.Host } { make_demo() }
     let es = provide { std.sys.Host } { scan(root) }
     let t = provide { std.sys.Host } { load_table(es[0]) }
-    let app = App { root, entries: es, sel: 0, table: t, has_table: true, sql: "", db_for: 0, res: Res.empty(), show_res: false, cache: "/tmp/vein-test-cache-ui.db", view: 0, fix: FieldIndex.empty(), fix_for: 0, fq: "", fmask: 0, fpct: 0, fsel: "", fval: "", ijob: index_idle(), ion: false, gen: 0, ljob: load_idle(), lon: false, dark: false, menu_on: false, menu_q: "", menu_sel: 0 }
+    let app = App { root, entries: es, sel: 0, table: t, has_table: true, sql: "", db_for: 0, res: Res.empty(), show_res: false, cache: "/tmp/vein-test-cache-ui.db", view: 0, fix: FieldIndex.empty(), fix_for: 0, fq: "", fmask: 0, fpct: 0, fsel: "", fval: "", ijob: index_idle(), ion: false, gen: 0, ljob: load_idle(), lon: false, dark: false, menu_on: false, menu_q: "", menu_sel: 0, rs_base: 0.0 }
     let w = ui.Scene.open<Msg>(64, 1100.0, 700.0)
     let sh = ui.FakeShell {}
     let _ = w.step_with(app, mut sh, ui.OutlineText {}, draw)
@@ -98,7 +98,7 @@ test "run_sql fills the result grid and reports a SQL error" {
     let root = provide { std.sys.Host } { make_demo() }
     let es = provide { std.sys.Host } { scan(root) }
     let t = provide { std.sys.Host } { load_table(es[0]) }
-    let app = App { root, entries: es, sel: 0, table: t, has_table: true, sql: "SELECT name, SUM(qty) AS q FROM data GROUP BY name ORDER BY q DESC", db_for: 0, res: Res.empty(), show_res: false, cache: "/tmp/vein-test-cache-ui.db", view: 0, fix: FieldIndex.empty(), fix_for: 0, fq: "", fmask: 0, fpct: 0, fsel: "", fval: "", ijob: index_idle(), ion: false, gen: 0, ljob: load_idle(), lon: false, dark: false, menu_on: false, menu_q: "", menu_sel: 0 }
+    let app = App { root, entries: es, sel: 0, table: t, has_table: true, sql: "SELECT name, SUM(qty) AS q FROM data GROUP BY name ORDER BY q DESC", db_for: 0, res: Res.empty(), show_res: false, cache: "/tmp/vein-test-cache-ui.db", view: 0, fix: FieldIndex.empty(), fix_for: 0, fq: "", fmask: 0, fpct: 0, fsel: "", fval: "", ijob: index_idle(), ion: false, gen: 0, ljob: load_idle(), lon: false, dark: false, menu_on: false, menu_q: "", menu_sel: 0, rs_base: 0.0 }
     provide { std.sys.Host } { let _ = build_db(app.table, app.cache) }
     app.db_for = 1
     provide { std.sys.Host } { run_sql(mut app) }
@@ -145,7 +145,7 @@ test "fields view draws one frame" {
     let es = provide { std.sys.Host } { scan("/tmp/vein-test-fields-ui") }
     let t = provide { std.sys.Host } { load_table(es[0]) }
     let ix = provide { std.sys.Host } { build_index(es[0]) }
-    let app = App { root: "/tmp/vein-test-fields-ui", entries: es, sel: 0, table: t, has_table: true, sql: "", db_for: 0, res: Res.empty(), show_res: false, cache: "/tmp/vein-test-cache-f.db", view: 1, fix: ix, fix_for: 1, fq: "user", fmask: 0, fpct: 0, fsel: "user.email", fval: "a", ijob: index_idle(), ion: false, gen: 0, ljob: load_idle(), lon: false, dark: false, menu_on: false, menu_q: "", menu_sel: 0 }
+    let app = App { root: "/tmp/vein-test-fields-ui", entries: es, sel: 0, table: t, has_table: true, sql: "", db_for: 0, res: Res.empty(), show_res: false, cache: "/tmp/vein-test-cache-f.db", view: 1, fix: ix, fix_for: 1, fq: "user", fmask: 0, fpct: 0, fsel: "user.email", fval: "a", ijob: index_idle(), ion: false, gen: 0, ljob: load_idle(), lon: false, dark: false, menu_on: false, menu_q: "", menu_sel: 0, rs_base: 0.0 }
     let w = ui.Scene.open<Msg>(64, 1100.0, 700.0)
     let sh = ui.FakeShell {}
     let _ = w.step_with(app, mut sh, ui.OutlineText {}, draw)
@@ -168,7 +168,7 @@ test "json field query runs through SQL" {
     let _ = provide { std.sys.Host } { try { std.sys.write_text("${root}/f.jsonl", body)? } catch { std.sys.IoError { .. } => () } }
     let es = provide { std.sys.Host } { scan(root) }
     let t = provide { std.sys.Host } { load_table(es[0]) }
-    let app = App { root, entries: es, sel: 0, table: t, has_table: true, sql: field_sql("user.email", 2u8, "b@"), db_for: 0, res: Res.empty(), show_res: false, cache: "/tmp/vein-test-cache-fsql.db", view: 0, fix: FieldIndex.empty(), fix_for: 0, fq: "", fmask: 0, fpct: 0, fsel: "", fval: "", ijob: index_idle(), ion: false, gen: 0, ljob: load_idle(), lon: false, dark: false, menu_on: false, menu_q: "", menu_sel: 0 }
+    let app = App { root, entries: es, sel: 0, table: t, has_table: true, sql: field_sql("user.email", 2u8, "b@"), db_for: 0, res: Res.empty(), show_res: false, cache: "/tmp/vein-test-cache-fsql.db", view: 0, fix: FieldIndex.empty(), fix_for: 0, fq: "", fmask: 0, fpct: 0, fsel: "", fval: "", ijob: index_idle(), ion: false, gen: 0, ljob: load_idle(), lon: false, dark: false, menu_on: false, menu_q: "", menu_sel: 0, rs_base: 0.0 }
     provide { std.sys.Host } { let _ = build_db(app.table, app.cache) }
     app.db_for = 1
     provide { std.sys.Host } { run_sql(mut app) }
@@ -277,7 +277,7 @@ test "dark theme builds a frame and has its own colors" {
     let root = provide { std.sys.Host } { make_demo() }
     let es = provide { std.sys.Host } { scan(root) }
     let t = provide { std.sys.Host } { load_table(es[0]) }
-    let app = App { root, entries: es, sel: 0, table: t, has_table: true, sql: "", db_for: 0, res: Res.empty(), show_res: false, cache: "/tmp/vein-test-cache-dark.db", view: 0, fix: FieldIndex.empty(), fix_for: 0, fq: "", fmask: 0, fpct: 0, fsel: "", fval: "", ijob: index_idle(), ion: false, gen: 0, ljob: load_idle(), lon: false, dark: true, menu_on: false, menu_q: "", menu_sel: 0 }
+    let app = App { root, entries: es, sel: 0, table: t, has_table: true, sql: "", db_for: 0, res: Res.empty(), show_res: false, cache: "/tmp/vein-test-cache-dark.db", view: 0, fix: FieldIndex.empty(), fix_for: 0, fq: "", fmask: 0, fpct: 0, fsel: "", fval: "", ijob: index_idle(), ion: false, gen: 0, ljob: load_idle(), lon: false, dark: true, menu_on: false, menu_q: "", menu_sel: 0, rs_base: 0.0 }
     let w = ui.Scene.open<Msg>(64, 1100.0, 700.0)
     let sh = ui.FakeShell {}
     let _ = w.step_with(app, mut sh, ui.OutlineText {}, draw)
@@ -297,7 +297,7 @@ test "command palette filters items and draws a frame" {
     let op = pal_filter(items.clone(), "open a.csv")
     assert op.len() == 1
     assert items[op[0]].msg == Msg.Open { ix: 0 }
-    let app = App { root, entries: es, sel: 0, table: t, has_table: true, sql: "", db_for: 0, res: Res.empty(), show_res: false, cache: "/tmp/vein-test-cache-menu.db", view: 0, fix: FieldIndex.empty(), fix_for: 0, fq: "", fmask: 0, fpct: 0, fsel: "", fval: "", ijob: index_idle(), ion: false, gen: 0, ljob: load_idle(), lon: false, dark: false, menu_on: true, menu_q: "o", menu_sel: 0 }
+    let app = App { root, entries: es, sel: 0, table: t, has_table: true, sql: "", db_for: 0, res: Res.empty(), show_res: false, cache: "/tmp/vein-test-cache-menu.db", view: 0, fix: FieldIndex.empty(), fix_for: 0, fq: "", fmask: 0, fpct: 0, fsel: "", fval: "", ijob: index_idle(), ion: false, gen: 0, ljob: load_idle(), lon: false, dark: false, menu_on: true, menu_q: "o", menu_sel: 0, rs_base: 0.0 }
     let w = ui.Scene.open<Msg>(64, 1100.0, 700.0)
     let sh = ui.FakeShell {}
     let _ = w.step_with(app, mut sh, ui.OutlineText {}, draw)
@@ -324,4 +324,23 @@ test "json objects that wrap a record array are unwrapped" {
     assert count_lines("{\"data\":[1,2,3]}") == 1
     // top-level array unchanged
     assert count_lines("[{\"a\":1},{\"a\":2}]") == 2
+}
+
+test "dragging a column grip changes its width within limits" {
+    let root = provide { std.sys.Host } { make_demo() }
+    let es = provide { std.sys.Host } { scan(root) }
+    let t = provide { std.sys.Host } { load_table(es[0]) }
+    let app = App { root, entries: es, sel: 0, table: t, has_table: true, sql: "", db_for: 0, res: Res.empty(), show_res: false, cache: "/tmp/vein-test-cache-drag.db", view: 0, fix: FieldIndex.empty(), fix_for: 0, fq: "", fmask: 0, fpct: 0, fsel: "", fval: "", ijob: index_idle(), ion: false, gen: 0, ljob: load_idle(), lon: false, dark: false, menu_on: false, menu_q: "", menu_sel: 0, rs_base: 0.0 }
+    let w0 = app.table.widths[1]
+    apply_drag(mut app, false, 1, 0u8, 0.0)
+    apply_drag(mut app, false, 1, 1u8, 50.0)
+    assert app.table.widths[1] == w0 + 50.0
+    apply_drag(mut app, false, 1, 1u8, -5000.0)
+    assert app.table.widths[1] == 40.0
+    apply_drag(mut app, false, 1, 1u8, 99999.0)
+    assert app.table.widths[1] == 1200.0
+    assert app.table.widths[0] != 1200.0
+    let w = ui.Scene.open<Msg>(64, 1100.0, 700.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(app, mut sh, ui.OutlineText {}, draw)
 }
